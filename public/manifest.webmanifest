@@ -1,0 +1,18 @@
+{
+  "name": "Akiba",
+  "short_name": "Akiba",
+  "description": "Digital Cash-at-Hand & Expense App for Nakuru",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07120e",
+  "theme_color": "#07120e",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ const DB_DIR = path.join(__dirname, "data");
 const DB_FILE = path.join(DB_DIR, "database.json");
 
 // =========================================================================
-// 🔑 ADD YOUR API KEYS HERE (PREFER ENVIRONMENT VARIABLES WHEN DEPLOYING)
+// 🔑 API KEYS (Read from environment variables when deployed/pushed)
 // =========================================================================
 const API_KEYS = {
   gemini: process.env.GEMINI_API_KEY || "",
@@ -50,6 +50,16 @@ function writeDB(data) {
 
 function hashSecret(secret, salt) {
   return crypto.createHash("sha256").update(`${salt}:${secret}`).digest("hex");
+}
+
+function defaultUserData() {
+  return {
+    cashAtHand: 0,
+    income: 0,
+    tx: [],
+    limits: {},
+    goal: { name: "", target: 0, saved: 0 }
+  };
 }
 
 function publicUser(u) {
@@ -115,7 +125,10 @@ const TYPES = {
   ".html": "text/html",
   ".css": "text/css",
   ".js": "text/javascript",
-  ".json": "application/json"
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png"
 };
 
 function parseBody(req) {
@@ -137,11 +150,23 @@ function parseBody(req) {
 
 http.createServer(async (req, res) => {
   const send = (code, obj) => {
-    res.writeHead(code, { "Content-Type": "application/json" });
+    res.writeHead(code, {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Content-Type"
+    });
     res.end(JSON.stringify(obj));
   };
 
-  // --- SIGN UP (sets password + safeword) ---
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type"
+    });
+    return res.end();
+  }
+
   if (req.method === "POST" && req.url === "/api/signup") {
     try {
       const { username, email, password, safeword } = await parseBody(req);
@@ -151,8 +176,9 @@ http.createServer(async (req, res) => {
 
       const db = readDB();
       const exists = db.users.find(
-        u => u.email.toLowerCase() === email.trim().toLowerCase() ||
-             u.username.toLowerCase() === username.trim().toLowerCase()
+        u =>
+          u.email.toLowerCase() === email.trim().toLowerCase() ||
+          u.username.toLowerCase() === username.trim().toLowerCase()
       );
       if (exists) return send(400, { error: "Username or Email already exists" });
 
@@ -165,12 +191,7 @@ http.createServer(async (req, res) => {
         passwordHash: hashSecret(password, salt),
         safewordHash: hashSecret(safeword.trim().toLowerCase(), salt),
         biometric: null,
-        data: {
-          income: 0,
-          tx: [],
-          limits: {},
-          goal: { name: "", target: 0, saved: 0 }
-        }
+        data: defaultUserData()
       };
 
       db.users.push(newUser);
@@ -181,7 +202,6 @@ http.createServer(async (req, res) => {
     }
   }
 
-  // --- LOGIN ---
   if (req.method === "POST" && req.url === "/api/login") {
     try {
       const { loginId, password } = await parseBody(req);
@@ -190,18 +210,22 @@ http.createServer(async (req, res) => {
       const db = readDB();
       const idLower = loginId.trim().toLowerCase();
       const user = db.users.find(
-        u => (u.email.toLowerCase() === idLower || u.username.toLowerCase() === idLower) &&
-             u.passwordHash === hashSecret(password, u.salt)
+        u =>
+          (u.email.toLowerCase() === idLower || u.username.toLowerCase() === idLower) &&
+          u.passwordHash === hashSecret(password, u.salt)
       );
       if (!user) return send(401, { error: "Invalid credentials. Access denied." });
 
-      return send(200, { user: publicUser(user), data: user.data });
+      const mergedData = { ...defaultUserData(), ...(user.data || {}) };
+      if (!mergedData.cashAtHand && mergedData.income) {
+        mergedData.cashAtHand = mergedData.income;
+      }
+      return send(200, { user: publicUser(user), data: mergedData });
     } catch (e) {
       return send(500, { error: e.message });
     }
   }
 
-  // --- VERIFY SAFEWORD ON LOGOUT / LOCK ---
   if (req.method === "POST" && req.url === "/api/verify-safeword") {
     try {
       const { userId, safeword } = await parseBody(req);
@@ -214,13 +238,12 @@ http.createServer(async (req, res) => {
       const valid = user.safewordHash === hashSecret(safeword.trim().toLowerCase(), user.salt);
       if (!valid) return send(401, { error: "Incorrect safeword" });
 
-      return send(200, { ok: true, user: publicUser(user), data: user.data });
+      return send(200, { ok: true });
     } catch (e) {
       return send(500, { error: e.message });
     }
   }
 
-  // --- REGISTER BIOMETRIC / FINGERPRINT CREDENTIAL ---
   if (req.method === "POST" && req.url === "/api/biometric/register") {
     try {
       const { userId, credentialId } = await parseBody(req);
@@ -238,7 +261,6 @@ http.createServer(async (req, res) => {
     }
   }
 
-  // --- LOGIN / UNLOCK WITH BIOMETRIC CREDENTIAL ---
   if (req.method === "POST" && req.url === "/api/biometric/login") {
     try {
       const { credentialId, loginId } = await parseBody(req);
@@ -255,13 +277,16 @@ http.createServer(async (req, res) => {
       }
 
       if (!user) return send(401, { error: "No matching fingerprint profile found" });
-      return send(200, { user: publicUser(user), data: user.data });
+      const mergedData = { ...defaultUserData(), ...(user.data || {}) };
+      if (!mergedData.cashAtHand && mergedData.income) {
+        mergedData.cashAtHand = mergedData.income;
+      }
+      return send(200, { user: publicUser(user), data: mergedData });
     } catch (e) {
       return send(500, { error: e.message });
     }
   }
 
-  // --- DATABASE SYNC ---
   if (req.method === "POST" && req.url === "/api/sync") {
     try {
       const { userId, data } = await parseBody(req);
@@ -271,7 +296,7 @@ http.createServer(async (req, res) => {
       const idx = db.users.findIndex(u => u.id === userId);
       if (idx === -1) return send(404, { error: "User not found in database" });
 
-      db.users[idx].data = data;
+      db.users[idx].data = { ...defaultUserData(), ...data };
       writeDB(db);
       return send(200, { ok: true });
     } catch (e) {
@@ -279,7 +304,6 @@ http.createServer(async (req, res) => {
     }
   }
 
-  // --- AI ROUTE ---
   if (req.method === "POST" && req.url === "/api/ai") {
     try {
       const { provider, prompt } = await parseBody(req);
@@ -287,8 +311,8 @@ http.createServer(async (req, res) => {
       const key = API_KEYS[activeProvider];
 
       if (!providers[activeProvider]) return send(400, { error: "Unknown AI provider" });
-      if (!key || key.startsWith("YOUR_")) {
-        return send(400, { error: `API key for ${activeProvider} not configured in server.js` });
+      if (!key) {
+        return send(400, { error: `Set ${activeProvider.toUpperCase()}_API_KEY in your environment first.` });
       }
 
       const text = await providers[activeProvider](key, prompt);
@@ -298,7 +322,6 @@ http.createServer(async (req, res) => {
     }
   }
 
-  // --- STATIC FILES ---
   const cleanUrl = req.url === "/" ? "index.html" : req.url.split("?")[0];
   const file = path.normalize(path.join(PUBLIC, cleanUrl));
   if (!file.startsWith(PUBLIC)) {
@@ -311,7 +334,7 @@ http.createServer(async (req, res) => {
       res.writeHead(404, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ error: "File not found!" }));
     }
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "text/plain" });
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" });
     res.end(data);
   });
 }).listen(PORT, () => console.log(`Akiba Server running at http://localhost:${PORT}`));

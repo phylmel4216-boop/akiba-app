@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#07120e"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#2cf5d3" stroke-opacity="0.35" stroke-width="6"/>
+  <circle cx="256" cy="240" r="118" fill="#0f221b" stroke="#f2c230" stroke-width="10"/>
+  <text x="256" y="272" text-anchor="middle" font-family="Georgia, serif" font-size="136" font-weight="700" fill="#f2c230">A</text>
+  <text x="256" y="425" text-anchor="middle" font-family="monospace" font-size="42" letter-spacing="8" fill="#2cf5d3">AKIBA</text>
+</svg>
