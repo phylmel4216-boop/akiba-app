@@ -1,217 +1,406 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07120e">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<title>Akiba – Cash & Expense App</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#07120e" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Akiba App — Cash &amp; Liquidity Control</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="akiba-body">
 
-<div id="movieSplash">
-  <div class="hud-grid-bg"></div>
-  <div class="letterbox top"></div>
-  <div class="cinema-center">
-    <p class="cinema-tag">AKIBA APP // NAKURU CASH ENGINE</p>
-    <h1 class="cinema-title" data-text="AKIBA">AKIBA</h1>
-    <div class="cinema-bar"><i></i></div>
-    <p class="cinema-sub" id="cinemaStatus">[BOOTING APP KERNEL...]</p>
+  <!-- Animated App Update Banner -->
+  <div id="updateBanner" class="update-banner hidden" role="status" aria-live="polite">
+    <div class="update-beacon-wrap">
+      <span class="update-beacon"></span>
+      <span class="update-ring"></span>
+    </div>
+    <div class="update-copy">
+      <strong id="updateTitle">Akiba App Update Ready</strong>
+      <p id="updateMessage">A newer release is available — install the updated APK signed with your release key.</p>
+    </div>
+    <button id="dismissUpdateBtn" type="button" class="btn-chip">Later</button>
   </div>
-  <div class="letterbox bottom"></div>
-</div>
 
-<div id="safewordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="swTitle">
-  <div class="modal-card digital-panel">
-    <p class="hud-tag">SESSION LOCK PROTOCOL</p>
-    <h3 id="swTitle">Enter Your Safeword</h3>
-    <p class="hint">Confirm the safeword you created at sign-up to lock & log out safely.</p>
-    <input id="swInput" type="password" class="digital-input" placeholder="Enter safeword" autocomplete="off">
-    <div class="modal-actions">
-      <button id="swConfirm" type="button" class="btn-digital">Verify & Log Out</button>
-      <button id="swCancel" type="button" class="ghost">Cancel</button>
+  <!-- Animated Boot Splash Screen -->
+  <div id="movieSplash" class="splash-screen">
+    <div class="splash-grid"></div>
+    <div class="splash-glow-orb"></div>
+    <div class="splash-center">
+      <span class="splash-pill">AKIBA APP // CASH ENGINE</span>
+      <h1 class="splash-logo" data-text="AKIBA APP">AKIBA APP</h1>
+      <div class="splash-progress-track">
+        <div id="splashProgressBar" class="splash-progress-fill"></div>
+      </div>
+      <p id="cinemaStatus" class="splash-status">[INITIALIZING LIQUIDITY CORE...]</p>
     </div>
   </div>
-</div>
 
-<div id="authScreen" class="hidden">
-  <div class="auth-card digital-panel">
-    <div class="auth-brand">
-      <h1 class="kinetic-text" data-text="Akiba">Akiba</h1>
-      <p class="mono-sub">CASH AT HAND // REAL-TIME EXPENSE CONTROL</p>
-    </div>
-
-    <div class="auth-tabs">
-      <button id="tabLogin" type="button" class="active">Log In</button>
-      <button id="tabSignup" type="button">Sign Up</button>
-    </div>
-
-    <form id="loginForm" class="auth-form active">
-      <div class="input-group">
-        <input id="lUser" type="text" placeholder="Username or Email" required>
+  <!-- Safeword Lock Modal -->
+  <div id="safewordModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="swModalTitle">
+    <div class="modal-surface glass-card">
+      <span class="micro-label">SAFEWORD LOCK</span>
+      <h3 id="swModalTitle">Lock &amp; Hide Balances</h3>
+      <p class="muted-text">Enter your safeword to lock the session and hide all KES balances immediately.</p>
+      <label class="input-label" for="swInput">Safeword</label>
+      <input id="swInput" type="password" class="akiba-input" placeholder="Type your safeword" autocomplete="off" />
+      <div class="modal-btn-row">
+        <button id="swConfirm" type="button" class="btn-primary">Lock Now</button>
+        <button id="swCancel" type="button" class="btn-ghost">Cancel</button>
       </div>
-      <div class="input-group">
-        <input id="lPass" type="password" placeholder="Password" required>
+    </div>
+  </div>
+
+  <!-- Quick Cash Top-Up / Pool Modal -->
+  <div id="cashAdjustModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cashModalTitle">
+    <div class="modal-surface glass-card">
+      <span class="micro-label">CASH MOVEMENT</span>
+      <h3 id="cashModalTitle">Move Cash Between Hand &amp; Pool</h3>
+      <p class="muted-text">Adjust spendable cash at hand or shift funds into your reserve pool.</p>
+
+      <label class="input-label" for="modalCashHand">Cash at Hand (KES)</label>
+      <input id="modalCashHand" type="number" inputmode="numeric" class="akiba-input" placeholder="e.g. 3500" />
+
+      <label class="input-label" for="modalCashPool">Cash Pool / Reserve (KES)</label>
+      <input id="modalCashPool" type="number" inputmode="numeric" class="akiba-input" placeholder="e.g. 2000" />
+
+      <div class="modal-btn-row">
+        <button id="modalSaveCashBtn" type="button" class="btn-primary">Apply &amp; Animate</button>
+        <button id="modalCloseCashBtn" type="button" class="btn-ghost">Close</button>
       </div>
-      <label class="check-row">
-        <input id="rememberCreds" type="checkbox" checked>
-        <span>Save credentials on this device</span>
-      </label>
-      <button type="submit" id="btnLogin" class="btn-digital">Access App</button>
-      <button type="button" id="btnBioLogin" class="ghost bio-btn">
-        <span class="pulse-dot"></span> Unlock with Fingerprint
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell">
+
+    <!-- Top Header with Rotating Financial Quotes -->
+    <header class="app-header">
+      <div class="header-row">
+        <div class="brand-block">
+          <div class="brand-line">
+            <h1 class="brand-name kinetic-gradient">Akiba App</h1>
+            <span id="cycleBadge" class="cycle-badge">Custom Cycle</span>
+          </div>
+          <div id="quoteStage" class="quote-stage">
+            <span class="quote-mark">“</span>
+            <p id="quoteTicker" class="quote-text">Cash at hand governs every move.</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="quickMoveCashBtn" type="button" class="icon-action-btn" title="Adjust Cash &amp; Pool" aria-label="Adjust Cash and Pool">⇄</button>
+          <span id="userBadge" class="handle-chip">@Cyborg</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Tab Views -->
+    <main class="main-content">
+
+      <!-- 1. HOME TAB -->
+      <section id="home" class="tab-panel active">
+        <!-- Primary Cash Card with Eye Toggle & Moving Numbers -->
+        <div class="hero-card glass-card animated-float-card">
+          <div class="hero-top">
+            <div>
+              <span class="micro-label">AVAILABLE CASH AT HAND</span>
+              <div class="cycle-caption">Active cycle: <strong id="activeCycleLabel">Custom Period</strong></div>
+            </div>
+            <button id="toggleBalanceEye" type="button" class="eye-toggle-btn" aria-label="Show or hide balance" title="Show or hide balance">
+              <span id="eyeIcon" class="eye-glyph">🙈</span>
+              <span id="eyeLabel" class="eye-text">Hidden</span>
+            </button>
+          </div>
+
+          <div class="balance-readout-wrap">
+            <div id="left" class="balance-hero-number moving-kes" data-num="0">••••••</div>
+            <span id="balancePulseTag" class="live-pill">LIVE CASH</span>
+          </div>
+
+          <div class="progress-track">
+            <div id="jarFill" class="progress-fill-bar"></div>
+          </div>
+
+          <div class="hero-metrics-grid">
+            <div id="cashPoolMover" class="metric-tile pool-mover">
+              <span class="metric-dot"></span>
+              <div>
+                <small>Cash Pool</small>
+                <strong id="cashDisp" class="moving-kes" data-num="0">••••</strong>
+              </div>
+            </div>
+
+            <div class="metric-tile">
+              <small>Spent (Cycle)</small>
+              <strong id="spent">KES 0</strong>
+            </div>
+
+            <div class="metric-tile">
+              <small>Cash Health</small>
+              <strong id="score">100/100</strong>
+            </div>
+          </div>
+
+          <div class="custom-ref-bar">
+            <span>Custom Cycle Target / Ref:</span>
+            <strong id="incRef">KES 0</strong>
+          </div>
+        </div>
+
+        <!-- Alerts & Status -->
+        <div id="alerts" class="alerts-stack"></div>
+
+        <!-- Quick Actions Strip -->
+        <div class="quick-strip">
+          <button id="jumpAddBtn" type="button" class="quick-pill-btn">+ Log Expense</button>
+          <button id="jumpBudgetBtn" type="button" class="quick-pill-btn">⚙ Set Cycle &amp; Cash</button>
+          <button id="cycleQuoteBtn" type="button" class="quick-pill-btn">✦ Next Quote</button>
+        </div>
+
+        <!-- Spending vs Category Limits -->
+        <div class="section-card glass-card">
+          <div class="section-head">
+            <h3>Spending vs. Category Limits</h3>
+            <span class="subtle-tag" id="cycleSummaryTag">Custom</span>
+          </div>
+          <div id="bars" class="bars-list"></div>
+        </div>
+
+        <!-- Savings Goal Card -->
+        <div class="section-card glass-card">
+          <div class="section-head">
+            <h3>Savings Goal</h3>
+            <span class="subtle-tag">TARGET</span>
+          </div>
+          <div id="goal" class="goal-box"></div>
+        </div>
+
+        <!-- Akiba AI / Smart Coach (Reveals Hidden Balance on Click) -->
+        <div class="section-card glass-card coach-highlight">
+          <div class="section-head">
+            <h3>Akiba Coach</h3>
+            <span class="subtle-tag">SMART INSIGHT</span>
+          </div>
+          <p class="muted-text">Tap below to review your cash position, cash pool runway, and automatically reveal your balance.</p>
+          <button id="coach" type="button" class="btn-primary">Review Cash &amp; Spending (Reveal Balance)</button>
+          <div id="coachOut" class="coach-response hidden"></div>
+        </div>
+
+        <!-- Recent Spending & Export -->
+        <div class="section-card glass-card">
+          <div class="section-head">
+            <h3>Recent Spending</h3>
+            <span class="subtle-tag" id="txCountTag">0 items</span>
+          </div>
+          <ul id="list" class="tx-list"></ul>
+          <div class="action-pair">
+            <button id="csv" type="button" class="btn-ghost">Export CSV</button>
+            <button id="clearTxBtn" type="button" class="btn-ghost btn-danger-soft">Clear History</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. ADD EXPENSE TAB (Human-Friendly Card UI) -->
+      <section id="add" class="tab-panel">
+        <div class="section-card glass-card">
+          <span class="micro-label">NEW OUTFLOW</span>
+          <h2 class="panel-title">Log an Expense</h2>
+          <p class="muted-text">Enter what you spent and deduct cleanly from your cash at hand.</p>
+
+          <label class="input-label" for="tName">What did you spend on?</label>
+          <input id="tName" type="text" class="akiba-input" placeholder="e.g. Groceries, matatu fare, lunch, data bundle" />
+
+          <label class="input-label" for="tAmt">Amount (KES)</label>
+          <input id="tAmt" type="number" inputmode="numeric" class="akiba-input" placeholder="e.g. 250" />
+
+          <div class="preset-chips-row">
+            <button type="button" class="preset-amt" data-amt="50">+50</button>
+            <button type="button" class="preset-amt" data-amt="100">+100</button>
+            <button type="button" class="preset-amt" data-amt="250">+250</button>
+            <button type="button" class="preset-amt" data-amt="500">+500</button>
+            <button type="button" class="preset-amt" data-amt="1000">+1,000</button>
+          </div>
+
+          <label class="input-label" for="tCat">Category</label>
+          <select id="tCat" class="akiba-input"></select>
+
+          <label class="input-label" for="tNote">Optional note</label>
+          <input id="tNote" type="text" class="akiba-input" placeholder="e.g. Cash or mobile money, receipt note" />
+
+          <label class="toggle-inline">
+            <input id="deductFromPoolChk" type="checkbox" />
+            <span>Draw from Cash Pool instead of Cash at Hand</span>
+          </label>
+
+          <button id="tAdd" type="button" class="btn-primary">Save Expense</button>
+          <div id="addFeedback" class="feedback-banner hidden"></div>
+        </div>
+      </section>
+
+      <!-- 3. PRICES TAB (Generic Price Estimator — Zero County/City References) -->
+      <section id="prices" class="tab-panel">
+        <div class="section-card glass-card">
+          <span class="micro-label">PRICE PLANNER</span>
+          <h2 class="panel-title">Quick Price Estimator</h2>
+          <p class="muted-text">Estimate everyday costs in KES before buying, then log items straight to your tracker.</p>
+
+          <label class="input-label" for="pQ">Items or shopping list</label>
+          <input id="pQ" type="text" class="akiba-input" placeholder="e.g. rice, cooking oil, bus fare, toiletries" />
+
+          <label class="input-label" for="pCat">Category for logging</label>
+          <select id="pCat" class="akiba-input"></select>
+
+          <button id="pGo" type="button" class="btn-primary">Estimate Prices</button>
+
+          <ul id="pList" class="tx-list"></ul>
+          <p id="pTotal" class="summary-line"></p>
+        </div>
+      </section>
+
+      <!-- 4. BUDGET & CUSTOM CYCLE TAB -->
+      <section id="budget" class="tab-panel">
+        <div class="section-card glass-card">
+          <span class="micro-label">LIQUIDITY &amp; CYCLE</span>
+          <h2 class="panel-title">Cash at Hand, Pool &amp; Custom Cycle</h2>
+          <p class="muted-text">Choose your own budget cycle—no forced monthly salary model.</p>
+
+          <label class="input-label" for="cycleTypeSelect">Budget Cycle Type</label>
+          <select id="cycleTypeSelect" class="akiba-input">
+            <option value="custom">Custom Cycle (User Defined)</option>
+            <option value="daily">Daily Cash Cycle</option>
+            <option value="weekly">Weekly Cash Cycle</option>
+            <option value="biweekly">Bi-Weekly (14-Day) Cycle</option>
+            <option value="monthly">Monthly Cycle</option>
+          </select>
+
+          <div id="customDaysGroup">
+            <label class="input-label" for="customCycleDays">Custom Cycle Length (Days)</label>
+            <input id="customCycleDays" type="number" inputmode="numeric" min="1" max="365" class="akiba-input" placeholder="e.g. 10 or 21" />
+          </div>
+
+          <label class="input-label" for="cashBalance">Current Cash at Hand (KES)</label>
+          <input id="cashBalance" type="number" inputmode="numeric" class="akiba-input" placeholder="Available cash right now (KES)" />
+
+          <label class="input-label" for="cashPoolInput">Cash Pool / Reserve (KES)</label>
+          <input id="cashPoolInput" type="number" inputmode="numeric" class="akiba-input" placeholder="Reserve buffer (KES)" />
+
+          <label class="input-label" for="income">Custom Cycle Reference / Budget Cap (KES)</label>
+          <input id="income" type="number" inputmode="numeric" class="akiba-input" placeholder="Optional reference amount for your chosen cycle" />
+
+          <button id="cashSave" type="button" class="btn-primary">Save Cash, Pool &amp; Cycle</button>
+        </div>
+
+        <div class="section-card glass-card">
+          <span class="micro-label">SMART LIMIT BUILDER</span>
+          <h3 class="panel-subtitle">Generate Category Limits</h3>
+          <label class="input-label" for="notes">Describe your spending habits &amp; priorities</label>
+          <textarea id="notes" rows="3" class="akiba-input" placeholder="e.g. Focus on food, commute, and saving a small reserve every few days..."></textarea>
+          <button id="gen" type="button" class="btn-primary">Generate Limits for My Cycle</button>
+          <p id="genOut" class="summary-line"></p>
+        </div>
+
+        <div class="section-card glass-card">
+          <span class="micro-label">CATEGORY CAPS</span>
+          <h3 class="panel-subtitle">Edit Category Limits (KES)</h3>
+          <div id="limits" class="limits-grid"></div>
+        </div>
+
+        <div class="section-card glass-card">
+          <span class="micro-label">GOAL TRACKER</span>
+          <h3 class="panel-subtitle">Savings Goal</h3>
+          <label class="input-label" for="gName">Goal Name</label>
+          <input id="gName" type="text" class="akiba-input" placeholder="e.g. New laptop, emergency fund" />
+
+          <label class="input-label" for="gTarget">Target Amount (KES)</label>
+          <input id="gTarget" type="number" inputmode="numeric" class="akiba-input" placeholder="Target in KES" />
+
+          <label class="input-label" for="gAdd">Add Contribution Now (KES)</label>
+          <input id="gAdd" type="number" inputmode="numeric" class="akiba-input" placeholder="Amount to add (KES)" />
+
+          <button id="gSave" type="button" class="btn-primary">Save Savings Goal</button>
+        </div>
+      </section>
+
+      <!-- 5. SETTINGS TAB -->
+      <section id="settings" class="tab-panel">
+        <div class="section-card glass-card">
+          <span class="micro-label">PREFERENCES &amp; ENGINE</span>
+          <h2 class="panel-title">App Settings</h2>
+
+          <label class="input-label" for="profileHandleInput">Display Handle</label>
+          <input id="profileHandleInput" type="text" class="akiba-input" placeholder="@Cyborg" />
+
+          <label class="input-label" for="prov">Coach &amp; Estimator Mode</label>
+          <select id="prov" class="akiba-input">
+            <option value="smart-local">Smart Local Cash Engine (Offline Ready)</option>
+            <option value="gemini">Google Gemini (via Backend)</option>
+            <option value="groq">Groq (via Backend)</option>
+            <option value="openai">OpenAI (via Backend)</option>
+          </select>
+
+          <label class="input-label" for="apiBase">Optional Backend Server URL</label>
+          <input id="apiBase" type="url" class="akiba-input" placeholder="Leave blank for offline/local mode" />
+          <button id="saveApiBase" type="button" class="btn-ghost">Save Preferences</button>
+        </div>
+
+        <div class="section-card glass-card">
+          <span class="micro-label">BIOMETRICS &amp; SAFEWORD</span>
+          <h3 class="panel-subtitle">Fingerprint &amp; Safeword Security</h3>
+          <p class="muted-text">Set or verify fingerprint unlock and configure a safeword to quickly mask balances and lock your view.</p>
+
+          <label class="input-label" for="safewordSetupInput">Safeword (used to lock &amp; hide balances)</label>
+          <input id="safewordSetupInput" type="password" class="akiba-input" placeholder="Set or update your safeword" />
+          <button id="saveSafewordBtn" type="button" class="btn-ghost">Save Safeword</button>
+
+          <button id="enrollBio" type="button" class="btn-primary">Register / Test Fingerprint</button>
+          <button id="quickBioUnlockBtn" type="button" class="btn-ghost">Verify Fingerprint &amp; Show Balance</button>
+          <p id="bioStatus" class="summary-line"></p>
+        </div>
+
+        <div class="section-card glass-card">
+          <span class="micro-label">SESSION &amp; STORAGE</span>
+          <h3 class="panel-subtitle">Lock &amp; Data Controls</h3>
+          <button id="logoutBtn" type="button" class="btn-ghost">Lock &amp; Hide Balance (Safeword)</button>
+          <button id="wipe" type="button" class="btn-ghost btn-danger-soft">Erase All Local Data</button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Primary Navigation">
+      <button type="button" data-tab="home" class="nav-tab active">
+        <span class="nav-ico">⌂</span>
+        <span>Home</span>
       </button>
-    </form>
+      <button type="button" data-tab="add" class="nav-tab">
+        <span class="nav-ico">＋</span>
+        <span>Add</span>
+      </button>
+      <button type="button" data-tab="prices" class="nav-tab">
+        <span class="nav-ico">◈</span>
+        <span>Prices</span>
+      </button>
+      <button type="button" data-tab="budget" class="nav-tab">
+        <span class="nav-ico">◎</span>
+        <span>Budget</span>
+      </button>
+      <button type="button" data-tab="settings" class="nav-tab">
+        <span class="nav-ico">⚙</span>
+        <span>Settings</span>
+      </button>
+    </nav>
 
-    <form id="signupForm" class="auth-form">
-      <div class="input-group">
-        <input id="sUser" type="text" placeholder="Choose Username" required>
-      </div>
-      <div class="input-group">
-        <input id="sEmail" type="email" placeholder="Email Address" required>
-      </div>
-      <div class="input-group">
-        <input id="sPass" type="password" placeholder="Create Password" required>
-      </div>
-      <div class="input-group">
-        <input id="sSafeword" type="password" placeholder="Create Safeword (required on logout)" required>
-      </div>
-      <button type="submit" id="btnSignup" class="btn-digital">Create App Account</button>
-    </form>
   </div>
-</div>
 
-<div id="appShell" class="hidden">
-  <header>
-    <div class="header-top">
-      <div>
-        <h1 class="kinetic-text" data-text="Akiba">Akiba</h1>
-        <p class="typewriter-sub">Cash at hand governs every move.</p>
-      </div>
-      <span id="userBadge" class="user-badge">@user</span>
-    </div>
-  </header>
+  <!-- Toast Notification -->
+  <div id="toast" class="toast-pill" role="status" aria-live="polite"></div>
 
-  <main>
-    <section id="home" class="tab on">
-      <div class="hero digital-panel">
-        <p>Current balance (cash at hand)</p>
-        <h2 id="left">KES 0</h2>
-        <div class="jar"><i id="jarFill"></i></div>
-        <div class="row">
-          <span>Cash Pool <b id="cashDisp">0</b></span>
-          <span>Spent <b id="spent">0</b></span>
-          <span>Health <b id="score">100</b>/100</span>
-        </div>
-        <p class="hint" style="margin-top:10px;margin-bottom:0;">
-          Monthly income (planner only): <b id="incRef">KES 0</b>
-        </p>
-      </div>
-      <div id="alerts"></div>
-      <h3 class="section-title">Spending vs your limits</h3>
-      <div id="bars"></div>
-      <h3 class="section-title">Savings goal</h3>
-      <div id="goal"></div>
-      <h3 class="section-title">Akiba coach</h3>
-      <button id="coach" type="button" class="btn-digital">Review cash & spending</button>
-      <p id="coachOut" class="out"></p>
-      <h3 class="section-title">Recent spending</h3>
-      <ul id="list"></ul>
-      <button id="csv" type="button" class="ghost">Download as CSV</button>
-    </section>
-
-    <section id="add" class="tab hacker-zone">
-      <div class="matrix-bg" id="matrixBg"></div>
-      <div class="terminal-box">
-        <div class="terminal-header">
-          <span class="dot red"></span>
-          <span class="dot yellow"></span>
-          <span class="dot green"></span>
-          <span class="term-title">ROOT@AKIBA-APP:~/CASH_OUTFLOW_NODE</span>
-        </div>
-        <div class="terminal-body">
-          <p class="term-line">&gt; CASH-AT-HAND LEDGER READY...</p>
-          <p class="term-line">&gt; LOG EXPENSE AGAINST AVAILABLE CASH:</p>
-          <input id="tName" class="hacker-input" placeholder="[ITEM_IDENTIFIER] e.g. Unga 2kg">
-          <input id="tAmt" class="hacker-input" type="number" inputmode="numeric" placeholder="[KES_VALUE] e.g. 250">
-          <select id="tCat" class="hacker-input"></select>
-          <button id="tAdd" type="button" class="hacker-btn">[ EXECUTE_TRANSACTION ]</button>
-          <div id="hackerLog" class="hacker-log"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="prices" class="tab">
-      <h3 class="section-title">Nakuru price guide</h3>
-      <p class="hint">AI estimates for Nakuru. Treat as a guide and log what you actually pay.</p>
-      <input id="pQ" placeholder="e.g. groceries, matatu fares, 1-bedroom rent">
-      <select id="pCat"></select>
-      <button id="pGo" type="button" class="btn-digital">Get prices</button>
-      <ul id="pList"></ul>
-      <p id="pTotal" class="out"></p>
-    </section>
-
-    <section id="budget" class="tab">
-      <h3 class="section-title">Current balance (cash at hand)</h3>
-      <p class="hint">Akiba judges your spending against your actual cash at hand—not monthly income.</p>
-      <input id="cashBalance" type="number" inputmode="numeric" placeholder="Cash at hand right now (KES)">
-      <button id="cashSave" type="button" class="btn-digital">Set current balance</button>
-
-      <h3 class="section-title">Monthly income (optional planner)</h3>
-      <p class="hint">Used only when generating AI budget suggestions; does not judge your expenses.</p>
-      <input id="income" type="number" inputmode="numeric" placeholder="Optional monthly income (KES)">
-
-      <h3 class="section-title">Generate category limits with AI</h3>
-      <textarea id="notes" rows="3" placeholder="Tell Akiba about your Nakuru expenses, rent, family, goals…"></textarea>
-      <button id="gen" type="button" class="btn-digital">Generate budget limits</button>
-      <p id="genOut" class="out"></p>
-
-      <h3 class="section-title">Your category limits (edit any)</h3>
-      <div id="limits"></div>
-
-      <h3 class="section-title">Savings goal</h3>
-      <input id="gName" placeholder="Goal, e.g. New laptop">
-      <input id="gTarget" type="number" inputmode="numeric" placeholder="Target in KES">
-      <input id="gAdd" type="number" inputmode="numeric" placeholder="Add to savings (KES)">
-      <button id="gSave" type="button" class="btn-digital">Save goal</button>
-    </section>
-
-    <section id="settings" class="tab">
-      <h3 class="section-title">App Backend & AI Engine</h3>
-      <p class="hint">Optional server URL if running Node remotely (leave blank for same-origin or offline local app mode):</p>
-      <input id="apiBase" type="url" placeholder="e.g. http://127.0.0.1:3000 or https://your-host.com">
-      <button id="saveApiBase" type="button" class="ghost">Save Backend URL</button>
-
-      <select id="prov">
-        <option value="gemini">Google Gemini</option>
-        <option value="claude">Claude (Anthropic)</option>
-        <option value="openai">OpenAI</option>
-      </select>
-
-      <h3 class="section-title">Biometrics & Security</h3>
-      <p class="hint">Enroll device fingerprint / passkey when supported by your browser/device.</p>
-      <button id="enrollBio" type="button" class="btn-digital">Register Fingerprint</button>
-
-      <h3 class="section-title">Account & Data</h3>
-      <button id="logoutBtn" type="button" class="ghost">Lock & Log Out (Safeword)</button>
-      <button id="wipe" type="button" class="ghost danger-btn">Erase all my data</button>
-    </section>
-  </main>
-
-  <nav>
-    <button type="button" data-tab="home" class="on">Home</button>
-    <button type="button" data-tab="add">Add</button>
-    <button type="button" data-tab="prices">Prices</button>
-    <button type="button" data-tab="budget">Budget</button>
-    <button type="button" data-tab="settings">Settings</button>
-  </nav>
-</div>
-
-<div id="toast"></div>
-<script src="app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

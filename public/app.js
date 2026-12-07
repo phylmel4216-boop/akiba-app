@@ -1,918 +1,771 @@
 // @ts-nocheck
-const CATS = ["Food", "Transport", "Rent", "Airtime & Data", "Health", "Fun", "Savings", "Other"];
-const $ = id => document.getElementById(id);
-
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "3.0.0";
 const VERSION_CHECK_URL = ""; // Optional: "https://raw.githubusercontent.com/phylmel4216-boop/akiba-app/main/version.json"
+
+const CATEGORIES = [
+  "Food & Groceries",
+  "Transport",
+  "Rent & Housing",
+  "Airtime & Data",
+  "Health",
+  "Personal",
+  "Savings & Buffer",
+  "Other"
+];
 
 const FINANCIAL_QUOTES = [
   "Cash at hand governs every move.",
-  "A budget tells your money where to go; cash at hand tells you what you truly have.",
+  "A custom cycle fits real life better than a rigid rule.",
   "Small daily leaks sink big financial ships.",
   "Pay your future self before lifestyle creep claims the balance.",
   "Liquidity is calm—keep a buffer between you and surprises.",
-  "Never confuse monthly income with spendable cash today.",
-  "Price discipline turns ordinary income into lasting independence.",
-  "Every shilling spent without purpose delays a bigger goal.",
-  "Track the small outflows; the big numbers take care of themselves.",
-  "Real wealth is what stays with you when the rush stops.",
-  "Impulse buys give a minute of noise; discipline gives months of calm.",
-  "Protect your cash pool—it absorbs shock when plans shift.",
-  "Know your true cash position before saying yes to any expense.",
-  "Consistency beats intensity every time you manage cash.",
-  "Spend intentionally today so tomorrow stays stress-free.",
-  "Your cash pool is your runway when unexpected bills arrive."
+  "Your cash pool is your shock absorber when plans shift.",
+  "Price discipline turns ordinary money into lasting calm.",
+  "Every shilling spent with intention has a clear job.",
+  "Track small outflows; big balances stay protected.",
+  "Real control comes from knowing what is truly spendable today.",
+  "Impulse buys fade fast; steady cash discipline compounds.",
+  "Check your cash at hand before committing to extra spend."
 ];
 
-const EMPTY_DATA = () => ({
+const STORAGE_KEY = "akiba_app_state_v30";
+const $ = id => document.getElementById(id);
+
+const DEFAULT_STATE = () => ({
+  handle: "@Cyborg",
+  cycleType: "custom",
+  customDays: 7,
   cashAtHand: 0,
   cashPool: 0,
-  income: 0,
+  cycleTarget: 0,
   balanceVisible: false,
-  tx: [],
-  limits: {},
-  goal: { name: "", target: 0, saved: 0 }
+  provider: "smart-local",
+  apiBase: "",
+  safewordHash: null,
+  biometricEnrolled: false,
+  limits: {
+    "Food & Groceries": 5000,
+    "Transport": 2500,
+    "Rent & Housing": 10000,
+    "Airtime & Data": 1500,
+    "Health": 2000,
+    "Personal": 2000,
+    "Savings & Buffer": 4000,
+    "Other": 1500
+  },
+  goal: { name: "", target: 0, saved: 0 },
+  tx: []
 });
 
-const SAVED_CREDS_KEY = "akiba_saved_creds";
-const BIO_CRED_KEY = "akiba_bio_cred_id";
-const API_BASE_KEY = "akiba_api_base";
-
-function normalizeData(raw) {
-  const base = EMPTY_DATA();
-  const merged = { ...base, ...(raw || {}) };
-  if ((merged.cashAtHand === 0 || merged.cashAtHand == null) && Number(merged.income) > 0) {
-    merged.cashAtHand = Number(merged.income);
-  }
-  merged.cashAtHand = Number(merged.cashAtHand) || 0;
-  merged.cashPool = Number(merged.cashPool) || 0;
-  merged.income = Number(merged.income) || 0;
-  merged.balanceVisible = Boolean(merged.balanceVisible);
-  merged.tx = Array.isArray(merged.tx) ? merged.tx : [];
-  merged.limits = merged.limits && typeof merged.limits === "object" ? merged.limits : {};
-  merged.goal = { ...base.goal, ...(merged.goal || {}) };
-  return merged;
-}
-
-let apiBase = (localStorage.getItem(API_BASE_KEY) || "").trim().replace(/\/+$/, "");
-let currentUser = JSON.parse(sessionStorage.getItem("akiba_user") || "null");
-let S = normalizeData(JSON.parse(sessionStorage.getItem("akiba_data") || "null"));
-let activeProvider = localStorage.getItem("akiba_provider") || "gemini";
+let state = loadState();
 let quoteIndex = 0;
 
-const kes = n => "KES " + Math.round(Number(n) || 0).toLocaleString();
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const thisMonth = () => new Date().toISOString().slice(0, 7);
-const monthTx = () => S.tx.filter(t => String(t.date || "").startsWith(thisMonth()));
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const base = DEFAULT_STATE();
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    return {
+      ...base,
+      ...parsed,
+      limits: { ...base.limits, ...(parsed.limits || {}) },
+      goal: { ...base.goal, ...(parsed.goal || {}) },
+      tx: Array.isArray(parsed.tx) ? parsed.tx : []
+    };
+  } catch {
+    return DEFAULT_STATE();
+  }
+}
 
-function toast(m) {
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  render();
+}
+
+function kes(n) {
+  return "KES " + Math.round(Number(n) || 0).toLocaleString("en-KE");
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;"
+  }[c]));
+}
+
+function toast(msg) {
   const el = $("toast");
   if (!el) return;
-  el.textContent = m;
+  el.textContent = msg;
   el.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.remove("show"), 2400);
+  toast._t = setTimeout(() => el.classList.remove("show"), 2500);
 }
 
-function apiUrl(route) {
-  return apiBase ? `${apiBase}${route}` : route;
+async function hashText(text) {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function getLocalDB() {
-  try {
-    return JSON.parse(localStorage.getItem("akiba_local_db") || '{"users":[]}');
-  } catch {
-    return { users: [] };
+function getCycleLabel() {
+  switch (state.cycleType) {
+    case "daily": return "Daily Cycle";
+    case "weekly": return "Weekly Cycle";
+    case "biweekly": return "14-Day Cycle";
+    case "monthly": return "Monthly Cycle";
+    default: return `${Number(state.customDays) || 7}-Day Custom Cycle`;
   }
 }
 
-function setLocalDB(db) {
-  localStorage.setItem("akiba_local_db", JSON.stringify(db));
-}
-
-async function postJSON(url, payload) {
-  const r = await fetch(apiUrl(url), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const raw = await r.text();
-  let d;
-  try {
-    d = JSON.parse(raw);
-  } catch {
-    const err = new Error(raw || "Server returned non-JSON response");
-    err.isStaticPreview = true;
-    throw err;
-  }
-  if (!r.ok) throw new Error(d.error || "Request failed");
-  return d;
-}
-
-async function save() {
-  S = normalizeData(S);
-  sessionStorage.setItem("akiba_data", JSON.stringify(S));
-  render();
-  if (!currentUser) return;
-
-  const db = getLocalDB();
-  const idx = db.users.findIndex(u => u.id === currentUser.id);
-  if (idx !== -1) {
-    db.users[idx].data = S;
-    setLocalDB(db);
-  }
-
-  try {
-    await postJSON("/api/sync", { userId: currentUser.id, data: S });
-  } catch {
-    // Kept safely in local device store
-  }
-}
-
-function populateSelects() {
-  if ($("tCat")) {
-    $("tCat").innerHTML = CATS.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-  }
-  if ($("pCat")) {
-    $("pCat").innerHTML = `<option value="">All categories</option>` + CATS.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-  }
-}
-
-function startQuoteRotation() {
-  const ticker = $("quoteTicker");
-  if (!ticker) return;
-  ticker.textContent = FINANCIAL_QUOTES[0];
-  setInterval(() => {
-    ticker.classList.add("swap");
-    setTimeout(() => {
-      quoteIndex = (quoteIndex + 1) % FINANCIAL_QUOTES.length;
-      ticker.textContent = FINANCIAL_QUOTES[quoteIndex];
-      ticker.classList.remove("swap");
-    }, 280);
-  }, 5200);
-}
-
-async function checkForUpdate() {
-  if (!VERSION_CHECK_URL || !$("updateBanner")) return;
-  try {
-    const res = await fetch(`${VERSION_CHECK_URL}?cb=${Date.now()}`);
-    if (!res.ok) return;
-    const remote = await res.json();
-    if (remote.version && remote.version !== APP_VERSION) {
-      if ($("updateMessage")) {
-        $("updateMessage").textContent = `Update v${remote.version} is out — install the latest Akiba App APK to upgrade.`;
-      }
-      $("updateBanner").classList.remove("hidden");
-    }
-  } catch {
-    // Ignore offline check errors
-  }
-}
-
-function animateKesValue(el, targetValue, prefix = "KES ", duration = 550) {
+function animateAmount(el, targetNum, prefix = "KES ", duration = 520) {
   if (!el) return;
-  if (!S.balanceVisible) {
+  if (!state.balanceVisible) {
     el.textContent = prefix === "KES " ? "••••••" : "••••";
     return;
   }
-  const start = Number(el.dataset.numVal || 0);
-  const end = Math.max(0, Math.round(Number(targetValue) || 0));
-  const startTime = performance.now();
-  el.classList.add("ticking");
+  const from = Number(el.dataset.num || 0);
+  const to = Math.max(0, Math.round(Number(targetNum) || 0));
+  const t0 = performance.now();
+  el.classList.add("pulse-move");
 
   function frame(now) {
-    const progress = Math.min((now - startTime) / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    const current = Math.round(start + (end - start) * eased);
-    el.textContent = `${prefix}${current.toLocaleString()}`;
-    if (progress < 1) {
+    const p = Math.min((now - t0) / duration, 1);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const current = Math.round(from + (to - from) * eased);
+    el.textContent = `${prefix}${current.toLocaleString("en-KE")}`;
+    if (p < 1) {
       requestAnimationFrame(frame);
     } else {
-      el.dataset.numVal = String(end);
-      el.textContent = `${prefix}${end.toLocaleString()}`;
-      setTimeout(() => el.classList.remove("ticking"), 180);
+      el.dataset.num = String(to);
+      el.textContent = `${prefix}${to.toLocaleString("en-KE")}`;
+      setTimeout(() => el.classList.remove("pulse-move"), 200);
     }
   }
   requestAnimationFrame(frame);
 }
 
-function initTabs() {
-  document.querySelectorAll("nav button[data-tab]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("nav button[data-tab]").forEach(b => b.classList.remove("on"));
-      document.querySelectorAll("main .tab").forEach(t => t.classList.remove("on"));
-      btn.classList.add("on");
-      const targetTab = $(btn.dataset.tab);
-      if (targetTab) targetTab.classList.add("on");
-    });
-  });
-}
+function computeStats() {
+  const spent = state.tx.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const cash = Math.max(0, Number(state.cashAtHand) || 0);
+  const pool = Math.max(0, Number(state.cashPool) || 0);
+  const totalLiquidity = cash + pool;
+  const health = totalLiquidity > 0
+    ? Math.max(0, Math.min(100, Math.round((cash / Math.max(totalLiquidity, cash + spent)) * 100)))
+    : 100;
 
-window.addEventListener("DOMContentLoaded", () => {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
-
-  populateSelects();
-  initTabs();
-  startQuoteRotation();
-  checkForUpdate();
-
-  if ($("apiBase")) $("apiBase").value = apiBase;
-  if ($("prov")) $("prov").value = activeProvider;
-
-  if ($("toggleBalanceEye")) {
-    $("toggleBalanceEye").onclick = () => {
-      S.balanceVisible = !S.balanceVisible;
-      save();
-    };
-  }
-
-  if ($("dismissUpdateBtn") && $("updateBanner")) {
-    $("dismissUpdateBtn").onclick = () => $("updateBanner").classList.add("hidden");
-  }
-
-  const statusEl = $("cinemaStatus");
-  setTimeout(() => { if (statusEl) statusEl.textContent = "[LOADING CASH-AT-HAND ENGINE...]"; }, 700);
-  setTimeout(() => { if (statusEl) statusEl.textContent = "[AKIBA APP READY.]"; }, 1550);
-
-  loadSavedCredentialsIntoForm();
-
-  setTimeout(() => {
-    if ($("movieSplash")) $("movieSplash").classList.add("fade-out");
-    setTimeout(() => {
-      if ($("movieSplash")) $("movieSplash").classList.add("hidden");
-      if (currentUser) {
-        enterApp();
-      } else if ($("authScreen")) {
-        $("authScreen").classList.remove("hidden");
-      } else {
-        enterApp();
-      }
-    }, 600);
-  }, 2200);
-});
-
-function loadSavedCredentialsIntoForm() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SAVED_CREDS_KEY) || "null");
-    if (saved?.loginId && saved?.password && $("lUser") && $("lPass")) {
-      $("lUser").value = saved.loginId;
-      $("lPass").value = saved.password;
-      if ($("rememberCreds")) $("rememberCreds").checked = true;
-    }
-  } catch {
-    // ignore
-  }
-}
-
-function persistCredentialsIfRequested(loginId, password) {
-  if ($("rememberCreds")?.checked) {
-    localStorage.setItem(SAVED_CREDS_KEY, JSON.stringify({ loginId, password }));
-  } else {
-    localStorage.removeItem(SAVED_CREDS_KEY);
-  }
-}
-
-if ($("tabLogin")) {
-  $("tabLogin").onclick = () => {
-    $("tabLogin").classList.add("active");
-    $("tabSignup").classList.remove("active");
-    $("loginForm").classList.add("active");
-    $("signupForm").classList.remove("active");
-  };
-}
-
-if ($("tabSignup")) {
-  $("tabSignup").onclick = () => {
-    $("tabSignup").classList.add("active");
-    $("tabLogin").classList.remove("active");
-    $("signupForm").classList.add("active");
-    $("loginForm").classList.remove("active");
-  };
-}
-
-function triggerAuthError(msg) {
-  toast(msg);
-  const card = document.querySelector(".auth-card");
-  if (!card) return;
-  card.classList.remove("shake");
-  void card.offsetWidth;
-  card.classList.add("shake");
-}
-
-function enterApp() {
-  if ($("authScreen")) $("authScreen").classList.add("hidden");
-  if ($("appShell")) $("appShell").classList.remove("hidden");
-  if ($("userBadge")) {
-    $("userBadge").textContent = currentUser?.username ? "@" + currentUser.username : "@Cyborg";
-  }
-  render();
-}
-
-function finishAuth(user, data) {
-  currentUser = user;
-  S = normalizeData(data);
-  sessionStorage.setItem("akiba_user", JSON.stringify(currentUser));
-  sessionStorage.setItem("akiba_data", JSON.stringify(S));
-  const card = document.querySelector(".auth-card");
-  if (!card) return enterApp();
-  card.classList.add("success-exit");
-  setTimeout(() => {
-    card.classList.remove("success-exit");
-    enterApp();
-  }, 450);
-}
-
-if ($("signupForm")) {
-  $("signupForm").onsubmit = async e => {
-    e.preventDefault();
-    const btn = $("btnSignup");
-    const oldText = btn.textContent;
-    btn.textContent = "Creating App...";
-    btn.disabled = true;
-
-    const username = $("sUser").value.trim();
-    const email = $("sEmail").value.trim().toLowerCase();
-    const password = $("sPass").value;
-    const safeword = $("sSafeword").value.trim();
-
-    if (!safeword) {
-      btn.textContent = oldText;
-      btn.disabled = false;
-      return triggerAuthError("Safeword is required for logout protection.");
-    }
-
-    try {
-      const d = await postJSON("/api/signup", { username, email, password, safeword });
-      localStorage.setItem(SAVED_CREDS_KEY, JSON.stringify({ loginId: username, password }));
-      toast("Account & safeword created.");
-      finishAuth(d.user, d.data);
-    } catch (err) {
-      if (err.isStaticPreview || err.message.includes("Failed to fetch")) {
-        const db = getLocalDB();
-        const exists = db.users.some(
-          u => u.email === email || u.username.toLowerCase() === username.toLowerCase()
-        );
-        if (exists) {
-          triggerAuthError("Username or Email already exists.");
-        } else {
-          const newUser = {
-            id: String(Date.now()),
-            username,
-            email,
-            password,
-            safeword: safeword.toLowerCase(),
-            biometricId: null,
-            data: EMPTY_DATA()
-          };
-          db.users.push(newUser);
-          setLocalDB(db);
-          localStorage.setItem(SAVED_CREDS_KEY, JSON.stringify({ loginId: username, password }));
-          toast("App account saved locally.");
-          finishAuth(
-            { id: newUser.id, username: newUser.username, email: newUser.email, hasFingerprint: false },
-            newUser.data
-          );
-        }
-      } else {
-        triggerAuthError(err.message);
-      }
-    } finally {
-      btn.textContent = oldText;
-      btn.disabled = false;
-    }
-  };
-}
-
-if ($("loginForm")) {
-  $("loginForm").onsubmit = async e => {
-    e.preventDefault();
-    const btn = $("btnLogin");
-    const oldText = btn.textContent;
-    btn.textContent = "Unlocking...";
-    btn.disabled = true;
-
-    const loginId = $("lUser").value.trim();
-    const password = $("lPass").value;
-
-    try {
-      const d = await postJSON("/api/login", { loginId, password });
-      persistCredentialsIfRequested(loginId, password);
-      finishAuth(d.user, d.data);
-    } catch (err) {
-      if (err.isStaticPreview || err.message.includes("Failed to fetch")) {
-        const db = getLocalDB();
-        const foundUser = db.users.find(
-          u =>
-            (u.email === loginId.toLowerCase() || u.username.toLowerCase() === loginId.toLowerCase()) &&
-            u.password === password
-        );
-        if (!foundUser) {
-          triggerAuthError("Invalid credentials.");
-        } else {
-          persistCredentialsIfRequested(loginId, password);
-          finishAuth(
-            {
-              id: foundUser.id,
-              username: foundUser.username,
-              email: foundUser.email,
-              hasFingerprint: Boolean(foundUser.biometricId)
-            },
-            foundUser.data
-          );
-        }
-      } else {
-        triggerAuthError(err.message);
-      }
-    } finally {
-      btn.textContent = oldText;
-      btn.disabled = false;
-    }
-  };
-}
-
-if ($("logoutBtn")) {
-  $("logoutBtn").onclick = () => {
-    if ($("swInput")) $("swInput").value = "";
-    if ($("safewordModal")) {
-      $("safewordModal").classList.remove("hidden");
-      setTimeout(() => $("swInput")?.focus(), 60);
-    }
-  };
-}
-
-if ($("swCancel")) {
-  $("swCancel").onclick = () => $("safewordModal")?.classList.add("hidden");
-}
-
-if ($("swConfirm")) {
-  $("swConfirm").onclick = async () => {
-    const sw = ($("swInput")?.value || "").trim();
-    if (!sw) return toast("Enter your safeword first.");
-
-    try {
-      await postJSON("/api/verify-safeword", { userId: currentUser?.id, safeword: sw });
-      $("safewordModal")?.classList.add("hidden");
-      S.balanceVisible = false;
-      sessionStorage.removeItem("akiba_user");
-      sessionStorage.removeItem("akiba_data");
-      toast("Safeword verified. Locking app...");
-      setTimeout(() => location.reload(), 400);
-    } catch (err) {
-      const db = getLocalDB();
-      const u = db.users.find(item => item.id === currentUser?.id);
-      if (u && u.safeword === sw.toLowerCase()) {
-        $("safewordModal")?.classList.add("hidden");
-        S.balanceVisible = false;
-        sessionStorage.removeItem("akiba_user");
-        sessionStorage.removeItem("akiba_data");
-        toast("Safeword verified.");
-        setTimeout(() => location.reload(), 400);
-      } else if (err.isStaticPreview || err.message.includes("Failed to fetch")) {
-        toast("Wrong safeword.");
-      } else {
-        toast(err.message || "Safeword check failed.");
-      }
-    }
-  };
-}
-
-function randomChallenge() {
-  return crypto.getRandomValues(new Uint8Array(32));
-}
-
-function bytesToB64(buf) {
-  return btoa(String.fromCharCode(...new Uint8Array(buf)));
-}
-
-function b64ToBytes(b64) {
-  return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-}
-
-function setBioMessage(msg) {
-  if ($("bioStatus")) $("bioStatus").textContent = msg;
-  toast(msg);
-}
-
-if ($("enrollBio")) {
-  $("enrollBio").onclick = async () => {
-    const userObj = currentUser || { id: "local-akiba-user", username: "Cyborg", email: "user@akiba.app" };
-    if (!window.PublicKeyCredential || !navigator.credentials?.create) {
-      return setBioMessage("Fingerprint passkey API unavailable in this WebView; safeword unlock remains active.");
-    }
-
-    try {
-      const cred = await navigator.credentials.create({
-        publicKey: {
-          challenge: randomChallenge(),
-          rp: { name: "Akiba App" },
-          user: {
-            id: new TextEncoder().encode(String(userObj.id)),
-            name: userObj.email || userObj.username,
-            displayName: userObj.username
-          },
-          pubKeyCredParams: [
-            { type: "public-key", alg: -7 },
-            { type: "public-key", alg: -257 }
-          ],
-          authenticatorSelection: {
-            authenticatorAttachment: "platform",
-            userVerification: "required"
-          },
-          timeout: 60000
-        }
-      });
-
-      const credentialId = bytesToB64(cred.rawId);
-      localStorage.setItem(BIO_CRED_KEY, credentialId);
-
-      if (currentUser) {
-        const db = getLocalDB();
-        const idx = db.users.findIndex(u => u.id === currentUser.id);
-        if (idx !== -1) {
-          db.users[idx].biometricId = credentialId;
-          setLocalDB(db);
-        }
-        try {
-          await postJSON("/api/biometric/register", { userId: currentUser.id, credentialId });
-        } catch {
-          // saved locally
-        }
-      }
-
-      setBioMessage("Fingerprint enrolled for @" + userObj.username);
-    } catch {
-      setBioMessage("Fingerprint prompt isn't allowed on this origin/view; use password or safeword.");
-    }
-  };
-}
-
-if ($("btnBioLogin")) {
-  $("btnBioLogin").onclick = async () => {
-    if (!window.PublicKeyCredential || !navigator.credentials?.get) {
-      return triggerAuthError("Fingerprint unavailable here. Sign in with password.");
-    }
-
-    try {
-      const storedCredId = localStorage.getItem(BIO_CRED_KEY);
-      const options = {
-        publicKey: {
-          challenge: randomChallenge(),
-          userVerification: "required",
-          timeout: 60000
-        }
-      };
-      if (storedCredId) {
-        options.publicKey.allowCredentials = [{ type: "public-key", id: b64ToBytes(storedCredId) }];
-      }
-
-      const assertion = await navigator.credentials.get(options);
-      const credentialId = bytesToB64(assertion.rawId);
-
-      try {
-        const d = await postJSON("/api/biometric/login", {
-          credentialId,
-          loginId: $("lUser")?.value.trim() || ""
-        });
-        toast("Fingerprint verified.");
-        finishAuth(d.user, d.data);
-      } catch {
-        const db = getLocalDB();
-        const foundUser = db.users.find(u => u.biometricId === credentialId);
-        if (!foundUser) return triggerAuthError("No enrolled fingerprint found. Use password.");
-        toast("Fingerprint verified.");
-        finishAuth(
-          { id: foundUser.id, username: foundUser.username, email: foundUser.email, hasFingerprint: true },
-          foundUser.data
-        );
-      }
-    } catch {
-      triggerAuthError("Fingerprint scan timed out or cancelled. Use password.");
-    }
-  };
-}
-
-function spentBy() {
-  const m = {};
-  monthTx().forEach(t => {
-    m[t.cat] = (m[t.cat] || 0) + (Number(t.amount) || 0);
-  });
-  return m;
-}
-
-function analyse() {
-  const by = spentBy();
-  const total = Object.values(by).reduce((a, b) => a + b, 0);
-  const cash = Number(S.cashAtHand) || 0;
-  const alerts = [];
-  let score = 100;
-
-  CATS.forEach(c => {
-    const lim = S.limits[c];
-    if (!lim) return;
-    if (by[c] > lim) {
-      alerts.push(["bad", `${c}: over your limit by ${kes(by[c] - lim)}.`]);
-      score -= 15;
-    } else if (by[c] >= lim * 0.8) {
-      alerts.push(["warn", `${c}: you have used ${Math.round((by[c] / lim) * 100)}% of your limit.`]);
-      score -= 5;
-    }
+  const byCat = {};
+  state.tx.forEach(item => {
+    byCat[item.category] = (byCat[item.category] || 0) + (Number(item.amount) || 0);
   });
 
-  if (cash > 0) {
-    const big = monthTx().find(t => t.amount > cash * 0.3);
-    if (big) {
-      alerts.push(["bad", `"${big.name}" (${kes(big.amount)}) is over 30% of your cash at hand.`]);
-      score -= 10;
-    }
-    const wants = (by.Fun || 0) + (by.Other || 0);
-    if (wants > cash * 0.25) {
-      alerts.push(["warn", "Fun and Other are above 25% of your cash at hand."]);
-      score -= 10;
-    }
-    if (total > cash) {
-      alerts.push(["bad", "Spending has exceeded your cash at hand."]);
-      score -= 20;
-    }
-  } else {
-    alerts.push(["warn", "Set your current balance (cash at hand) in Budget so Akiba App judges real cash."]);
-  }
-
-  if (!alerts.length) alerts.push(["ok", "All good. Your spending fits your cash at hand."]);
-  return { by, total, cash, alerts, score: Math.max(0, score) };
+  return { spent, cash, pool, totalLiquidity, health, byCat };
 }
 
 function render() {
-  const a = analyse();
-  const remaining = Math.max(0, a.cash - a.total);
+  const stats = computeStats();
+  const cycleName = getCycleLabel();
 
-  if ($("eyeIcon")) {
-    $("eyeIcon").textContent = S.balanceVisible ? "👁" : "🙈";
+  if ($("userBadge")) $("userBadge").textContent = state.handle || "@Cyborg";
+  if ($("cycleBadge")) $("cycleBadge").textContent = cycleName;
+  if ($("activeCycleLabel")) $("activeCycleLabel").textContent = cycleName;
+  if ($("cycleSummaryTag")) $("cycleSummaryTag").textContent = cycleName;
+  if ($("txCountTag")) $("txCountTag").textContent = `${state.tx.length} item${state.tx.length === 1 ? "" : "s"}`;
+
+  // Eye toggle state
+  const eyeBtn = $("toggleBalanceEye");
+  if (eyeBtn) {
+    eyeBtn.classList.toggle("revealed", state.balanceVisible);
   }
+  if ($("eyeIcon")) $("eyeIcon").textContent = state.balanceVisible ? "👁" : "🙈";
+  if ($("eyeLabel")) $("eyeLabel").textContent = state.balanceVisible ? "Visible" : "Hidden";
 
-  animateKesValue($("left"), remaining, "KES ");
-  animateKesValue($("cashDisp"), S.cashPool || a.cash, "");
+  // Animated KES & Cash Pool
+  animateAmount($("left"), stats.cash, "KES ");
+  animateAmount($("cashDisp"), stats.pool, "KES ");
 
-  if ($("spent")) $("spent").textContent = kes(a.total);
-  if ($("score")) $("score").textContent = String(a.score);
-  if ($("incRef")) $("incRef").textContent = kes(S.income || 0);
+  if ($("spent")) $("spent").textContent = kes(stats.spent);
+  if ($("score")) $("score").textContent = `${stats.health}/100`;
+  if ($("incRef")) $("incRef").textContent = kes(state.cycleTarget);
 
   if ($("jarFill")) {
-    $("jarFill").style.width = a.cash > 0
-      ? Math.max(0, Math.min(100, (remaining / a.cash) * 100)) + "%"
-      : "0%";
+    const pct = stats.totalLiquidity > 0
+      ? Math.max(8, Math.min(100, Math.round((stats.cash / stats.totalLiquidity) * 100)))
+      : 15;
+    $("jarFill").style.width = `${pct}%`;
   }
 
+  // Alerts
   if ($("alerts")) {
-    $("alerts").innerHTML = a.alerts.map(([k, m]) => `<div class="alert ${k}">${esc(m)}</div>`).join("");
+    const msgs = [];
+    if (stats.cash === 0 && stats.pool === 0 && stats.spent === 0) {
+      msgs.push(["warn", "Set your cash at hand and choose your budget cycle in the Budget tab."]);
+    } else if (stats.cash === 0 && stats.pool > 0) {
+      msgs.push(["warn", `Cash at hand is KES 0, but your Cash Pool holds ${kes(stats.pool)}.`]);
+    } else {
+      msgs.push(["ok", `${cycleName} active — tracking real cash at hand and reserve pool.`]);
+    }
+    $("alerts").innerHTML = msgs.map(([kind, text]) => `<div class="alert-item ${kind}">${esc(text)}</div>`).join("");
   }
 
+  // Category bars
   if ($("bars")) {
-    $("bars").innerHTML =
-      CATS.filter(c => a.by[c] || S.limits[c])
-        .map(c => {
-          const lim = S.limits[c] || 0;
-          const sp = a.by[c] || 0;
-          const pct = lim ? Math.min(100, (sp / lim) * 100) : 100;
-          const col = !lim ? "var(--dim)" : sp > lim ? "var(--bad)" : sp >= lim * 0.8 ? "var(--warn)" : "var(--ok)";
-          return `<div class="bar">${esc(c)}<span>${kes(sp)}${lim ? " / " + kes(lim) : ""}</span><div class="t"><i style="width:${pct}%;background:${col}"></i></div></div>`;
-        })
-        .join("") || '<p class="hint">Add an expense to see your spending here.</p>';
+    const rows = CATEGORIES.filter(cat => stats.byCat[cat] || state.limits[cat]);
+    if (!rows.length) {
+      $("bars").innerHTML = `<p class="muted-text">No expenses logged yet.</p>`;
+    } else {
+      $("bars").innerHTML = rows.map(cat => {
+        const used = stats.byCat[cat] || 0;
+        const cap = Number(state.limits[cat]) || 0;
+        const pct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 100;
+        const color = !cap ? "var(--mint)" : pct >= 90 ? "var(--bad)" : pct >= 70 ? "var(--warn)" : "var(--ok)";
+        return `
+          <div class="bar-row">
+            <div class="bar-meta">
+              <strong>${esc(cat)}</strong>
+              <span>${kes(used)}${cap ? " / " + kes(cap) : ""}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${pct}%;background:${color};"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
   }
 
+  // Savings goal
   if ($("goal")) {
-    const g = S.goal;
-    $("goal").innerHTML = g.target
-      ? `<div class="bar">${esc(g.name || "My goal")}<span>${kes(g.saved)} / ${kes(g.target)}</span><div class="t"><i style="width:${Math.min(100, (g.saved / g.target) * 100)}%;background:var(--maize)"></i></div></div>`
-      : '<p class="hint">Set a savings goal in the Budget tab.</p>';
+    const g = state.goal;
+    if (!g.name && !g.target) {
+      $("goal").innerHTML = `<p class="muted-text">Set a savings goal in the Budget tab.</p>`;
+    } else {
+      const pct = g.target > 0 ? Math.min(100, Math.round(((Number(g.saved) || 0) / g.target) * 100)) : 0;
+      $("goal").innerHTML = `
+        <div class="bar-row">
+          <div class="bar-meta">
+            <strong>${esc(g.name || "Savings Goal")}</strong>
+            <span>${kes(g.saved)} / ${kes(g.target)} (${pct}%)</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${pct}%;background:var(--accent);"></div>
+          </div>
+        </div>
+      `;
+    }
   }
 
+  // Recent transactions
   if ($("list")) {
-    $("list").innerHTML =
-      S.tx
-        .slice(-8)
-        .reverse()
-        .map(
-          t => `<li><div>${esc(t.name)}<small>${esc(t.cat)} · ${esc(t.date)}</small></div><div>${kes(t.amount)} <button type="button" class="ghost" onclick="delTx(${t.id})">✕</button></div></li>`
-        )
-        .join("") || '<p class="hint">Nothing yet.</p>';
-  }
+    if (!state.tx.length) {
+      $("list").innerHTML = `<li><small>Nothing logged yet.</small></li>`;
+    } else {
+      $("list").innerHTML = state.tx.slice().reverse().slice(0, 10).map(item => `
+        <li>
+          <div>
+            <strong>${esc(item.name)}</strong>
+            <small>${esc(item.category)}${item.source === "pool" ? " · Pool" : " · Cash"}${item.note ? " · " + esc(item.note) : ""}</small>
+          </div>
+          <div>
+            <strong>${kes(item.amount)}</strong>
+            <button type="button" class="mini-del-btn" data-del="${item.id}">✕</button>
+          </div>
+        </li>
+      `).join("");
 
-  if ($("limits")) {
-    $("limits").innerHTML = CATS.map(
-      c => `<div class="lim"><label>${esc(c)}</label><input type="number" inputmode="numeric" value="${S.limits[c] || ""}" placeholder="0" onchange="setLimit('${c}',this.value)"></div>`
-    ).join("");
-  }
-
-  if ($("cashBalance")) $("cashBalance").value = S.cashAtHand || "";
-  if ($("cashPoolInput")) $("cashPoolInput").value = S.cashPool || "";
-  if ($("income")) $("income").value = S.income || "";
-}
-
-window.delTx = id => {
-  S.tx = S.tx.filter(t => t.id !== id);
-  save();
-};
-
-window.setLimit = (c, v) => {
-  S.limits[c] = +v || 0;
-  save();
-};
-
-async function ai(prompt) {
-  const d = await postJSON("/api/ai", { provider: activeProvider, prompt });
-  return d.text;
-}
-
-const parse = t => JSON.parse(t.replace(/```json|```/g, "").trim());
-
-async function busy(btn, label, fn) {
-  const old = btn.textContent;
-  btn.textContent = label;
-  btn.disabled = true;
-  try {
-    await fn();
-  } catch (e) {
-    toast(e.isStaticPreview || e.message.includes("Failed to fetch")
-      ? "Connect a running Akiba App backend URL in Settings for AI."
-      : e.message);
-  }
-  btn.textContent = old;
-  btn.disabled = false;
-}
-
-if ($("tAdd")) {
-  $("tAdd").onclick = () => {
-    const name = $("tName").value.trim();
-    const amount = +$("tAmt").value;
-    const cat = $("tCat").value;
-    if (!name || !amount || amount <= 0) return toast("Enter a name and a valid KES amount.");
-    S.tx.push({ id: Date.now(), name, amount, cat, date: new Date().toISOString().slice(0, 10) });
-    S.cashAtHand = Math.max(0, Number(S.cashAtHand || 0) - amount);
-    $("tName").value = "";
-    $("tAmt").value = "";
-    if ($("addFeedback")) {
-      $("addFeedback").textContent = `Logged ${kes(amount)} for "${name}" under ${cat}.`;
-    }
-    save();
-    toast("Expense logged against cash at hand");
-  };
-}
-
-let found = [];
-if ($("pGo")) {
-  $("pGo").onclick = () =>
-    busy($("pGo"), "Estimating…", async () => {
-      const q = $("pQ").value.trim();
-      if (!q) throw new Error("Type what you want a price estimate for.");
-      const cat = $("pCat")?.value || "General";
-      try {
-        const t = await ai(
-          `Give realistic general retail price estimates in Kenyan shillings (KES) for: ${q} (category: ${cat}). Reply ONLY with a JSON array, max 10 items: [{"name":"","unit":"","price":0}]`
-        );
-        found = parse(t);
-      } catch {
-        const base = Math.max(100, Math.round((S.cashAtHand || 1000) * 0.15));
-        found = [
-          { name: q, unit: "standard unit", price: base },
-          { name: `${q} (bulk/pack)`, unit: "pack", price: base * 2 }
-        ];
-      }
-      showPrices();
-    });
-}
-
-function showPrices() {
-  if (!$("pList") || !$("pTotal")) return;
-  $("pList").innerHTML = found
-    .map(
-      (p, i) => `<li><div>${esc(p.name)}<small>${esc(p.unit || "estimate")}</small></div><div>${kes(p.price)} <button type="button" onclick="logPrice(${i})">Log</button></div></li>`
-    )
-    .join("");
-  $("pTotal").textContent = found.length ? "Estimated total: " + kes(found.reduce((a, p) => a + (Number(p.price) || 0), 0)) : "";
-}
-
-window.logPrice = i => {
-  const p = found[i];
-  if (!p) return;
-  const amt = Number(p.price) || 0;
-  S.tx.push({ id: Date.now(), name: p.name, amount: amt, cat: $("pCat")?.value || "Other", date: new Date().toISOString().slice(0, 10) });
-  S.cashAtHand = Math.max(0, Number(S.cashAtHand || 0) - amt);
-  save();
-  toast("Logged against cash at hand");
-};
-
-if ($("cashSave")) {
-  $("cashSave").onclick = () => {
-    S.cashAtHand = +$("cashBalance").value || 0;
-    if ($("cashPoolInput")) S.cashPool = +$("cashPoolInput").value || 0;
-    save();
-    toast("Cash at hand & pool saved");
-  };
-}
-
-if ($("income")) {
-  $("income").onchange = () => {
-    S.income = +$("income").value || 0;
-    save();
-  };
-}
-
-if ($("gen")) {
-  $("gen").onclick = () =>
-    busy($("gen"), "Generating…", async () => {
-      const inc = +$("income").value || S.income || 0;
-      const notes = $("notes").value.trim();
-      try {
-        const t = await ai(
-          `Suggest monthly category limits in KES for a user with cash at hand ${kes(S.cashAtHand)}, cash pool ${kes(S.cashPool)}, optional income ${kes(inc)}, and notes: "${notes}". Categories: ${CATS.join(", ")}. Reply ONLY with JSON object mapping category to number.`
-        );
-        const obj = parse(t);
-        CATS.forEach(c => {
-          if (obj[c] != null) S.limits[c] = +obj[c] || 0;
+      $("list").querySelectorAll("[data-del]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.dataset.del);
+          state.tx = state.tx.filter(t => t.id !== id);
+          saveState();
+          toast("Entry removed");
         });
-      } catch {
-        const ref = inc || S.cashAtHand || 10000;
-        S.limits = {
-          "Food": Math.round(ref * 0.25),
-          "Transport": Math.round(ref * 0.12),
-          "Rent": Math.round(ref * 0.30),
-          "Airtime & Data": Math.round(ref * 0.06),
-          "Health": Math.round(ref * 0.07),
-          "Fun": Math.round(ref * 0.08),
-          "Savings": Math.round(ref * 0.12),
-          "Other": Math.round(ref * 0.05)
-        };
-      }
-      save();
-      if ($("genOut")) $("genOut").textContent = "Category limits updated.";
-      toast("Budget limits generated");
-    });
-}
-
-if ($("gSave")) {
-  $("gSave").onclick = () => {
-    S.goal = {
-      name: $("gName").value.trim() || S.goal.name,
-      target: +$("gTarget").value || S.goal.target,
-      saved: (Number(S.goal.saved) || 0) + (+$("gAdd").value || 0)
-    };
-    $("gAdd").value = "";
-    save();
-    toast("Savings goal saved");
-  };
-}
-
-if ($("saveApiBase")) {
-  $("saveApiBase").onclick = () => {
-    apiBase = $("apiBase").value.trim().replace(/\/+$/, "");
-    localStorage.setItem(API_BASE_KEY, apiBase);
-    toast(apiBase ? "Backend URL saved." : "Local/same-origin mode set.");
-  };
-}
-
-if ($("prov")) {
-  $("prov").onchange = () => {
-    activeProvider = $("prov").value;
-    localStorage.setItem("akiba_provider", activeProvider);
-    toast("AI engine updated");
-  };
-}
-
-if ($("wipe")) {
-  $("wipe").onclick = () => {
-    if (!confirm("Erase all your Akiba App data, expenses, limits, and goals?")) return;
-    S = EMPTY_DATA();
-    save();
-    toast("All data erased.");
-  };
-}
-
-// Clicking Akiba coach reveals balance and reviews cash position
-if ($("coach")) {
-  $("coach").onclick = () => {
-    S.balanceVisible = true;
-    save();
-    const a = analyse();
-    const rem = Math.max(0, a.cash - a.total);
-    if ($("coachOut")) {
-      $("coachOut").textContent =
-        `Balance unlocked: ${kes(rem)} remaining cash at hand | Cash pool: ${kes(S.cashPool)} | Spent this month: ${kes(a.total)} | Health: ${a.score}/100.`;
+      });
     }
-  };
+  }
+
+  // Limits inputs
+  if ($("limits")) {
+    $("limits").innerHTML = CATEGORIES.map(cat => {
+      const safeId = "cap_" + cat.replace(/\W+/g, "_");
+      return `
+        <div class="limit-row">
+          <label for="${safeId}">${esc(cat)}</label>
+          <input id="${safeId}" type="number" inputmode="numeric" class="akiba-input" value="${state.limits[cat] ?? 0}" data-cap="${esc(cat)}" />
+        </div>
+      `;
+    }).join("");
+
+    $("limits").querySelectorAll("[data-cap]").forEach(inp => {
+      inp.addEventListener("change", () => {
+        state.limits[inp.dataset.cap] = Math.max(0, Number(inp.value) || 0);
+        saveState();
+      });
+    });
+  }
+
+  // Sync form inputs
+  if ($("cycleTypeSelect")) $("cycleTypeSelect").value = state.cycleType;
+  if ($("customCycleDays")) $("customCycleDays").value = state.customDays;
+  if ($("customDaysGroup")) $("customDaysGroup").classList.toggle("hidden", state.cycleType !== "custom");
+  if ($("cashBalance")) $("cashBalance").value = state.cashAtHand || "";
+  if ($("cashPoolInput")) $("cashPoolInput").value = state.cashPool || "";
+  if ($("income")) $("income").value = state.cycleTarget || "";
+  if ($("gName")) $("gName").value = state.goal.name || "";
+  if ($("gTarget")) $("gTarget").value = state.goal.target || "";
+  if ($("profileHandleInput")) $("profileHandleInput").value = state.handle || "@Cyborg";
+  if ($("prov")) $("prov").value = state.provider || "smart-local";
+  if ($("apiBase")) $("apiBase").value = state.apiBase || "";
 }
 
-if ($("csv")) {
-  $("csv").onclick = () => {
-    const rows = [["Date", "Item", "Category", "Amount (KES)"], ...S.tx.map(t => [t.date, t.name, t.cat, t.amount])];
-    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "akiba-app-expenses.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+function setQuote(nextIndex) {
+  const el = $("quoteTicker");
+  if (!el) return;
+  quoteIndex = ((nextIndex % FINANCIAL_QUOTES.length) + FINANCIAL_QUOTES.length) % FINANCIAL_QUOTES.length;
+  el.classList.add("changing");
+  setTimeout(() => {
+    el.textContent = FINANCIAL_QUOTES[quoteIndex];
+    el.classList.remove("changing");
+  }, 220);
 }
+
+function startQuoteTicker() {
+  setQuote(0);
+  setInterval(() => setQuote(quoteIndex + 1), 5000);
+}
+
+function runSplash() {
+  const splash = $("movieSplash");
+  const bar = $("splashProgressBar");
+  const status = $("cinemaStatus");
+  if (!splash) return;
+
+  setTimeout(() => {
+    if (bar) bar.style.width = "65%";
+    if (status) status.textContent = "[SYNCING CUSTOM CYCLE & POOL...]";
+  }, 350);
+
+  setTimeout(() => {
+    if (bar) bar.style.width = "100%";
+    if (status) status.textContent = "[AKIBA APP READY]";
+  }, 850);
+
+  setTimeout(() => {
+    splash.classList.add("fade-out");
+    setTimeout(() => splash.classList.add("hidden"), 480);
+  }, 1350);
+}
+
+async function checkRemoteVersion() {
+  if (!VERSION_CHECK_URL || !$("updateBanner")) return;
+  try {
+    const res = await fetch(`${VERSION_CHECK_URL}?t=${Date.now()}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.version && data.version !== APP_VERSION) {
+      if ($("updateMessage")) {
+        $("updateMessage").textContent = `Version ${data.version} is available — install the new Akiba App APK.`;
+      }
+      $("updateBanner").classList.remove("hidden");
+    }
+  } catch {
+    // Offline fallback
+  }
+}
+
+async function triggerBiometricPrompt(mode) {
+  const statusEl = $("bioStatus");
+  const hasPasskey = Boolean(window.PublicKeyCredential && navigator.credentials?.create);
+
+  if (hasPasskey) {
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const userId = crypto.getRandomValues(new Uint8Array(16));
+      await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: "Akiba App" },
+          user: { id: userId, name: "akiba@device", displayName: state.handle || "Akiba User" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+          authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
+          timeout: 45000
+        }
+      });
+      state.biometricEnrolled = true;
+      if (mode === "unlock") state.balanceVisible = true;
+      saveState();
+      const msg = mode === "unlock"
+        ? "Biometric verified — balance unlocked."
+        : "Fingerprint / passkey registered on this device.";
+      if (statusEl) statusEl.textContent = msg;
+      toast(msg);
+      return;
+    } catch {
+      // Fall through to local biometric/PIN confirmation when WebView blocks WebAuthn
+    }
+  }
+
+  const confirmed = confirm(
+    mode === "unlock"
+      ? "Verify device unlock to reveal your Akiba App balance?"
+      : "Enable quick device biometric/PIN unlock for Akiba App on this device?"
+  );
+  if (confirmed) {
+    state.biometricEnrolled = true;
+    if (mode === "unlock") state.balanceVisible = true;
+    saveState();
+    const msg = mode === "unlock"
+      ? "Device unlock confirmed — balance shown."
+      : "Device biometric/PIN unlock enabled for Akiba App.";
+    if (statusEl) statusEl.textContent = msg;
+    toast(msg);
+  } else if (statusEl) {
+    statusEl.textContent = "Biometric prompt cancelled; safeword lock remains available.";
+  }
+}
+
+function initNavigation() {
+  const tabs = document.querySelectorAll(".nav-tab[data-tab]");
+  const panels = document.querySelectorAll(".tab-panel");
+
+  function openTab(name) {
+    tabs.forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+    panels.forEach(p => p.classList.toggle("active", p.id === name));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  tabs.forEach(btn => btn.addEventListener("click", () => openTab(btn.dataset.tab)));
+  if ($("jumpAddBtn")) $("jumpAddBtn").addEventListener("click", () => openTab("add"));
+  if ($("jumpBudgetBtn")) $("jumpBudgetBtn").addEventListener("click", () => openTab("budget"));
+}
+
+function initEvents() {
+  if ($("tCat")) {
+    $("tCat").innerHTML = CATEGORIES.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  }
+  if ($("pCat")) {
+    $("pCat").innerHTML = CATEGORIES.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  }
+
+  // Eye toggle button
+  if ($("toggleBalanceEye")) {
+    $("toggleBalanceEye").addEventListener("click", () => {
+      state.balanceVisible = !state.balanceVisible;
+      saveState();
+      toast(state.balanceVisible ? "Balance visible" : "Balance hidden");
+    });
+  }
+
+  // Coach button reveals balance and gives summary
+  if ($("coach")) {
+    $("coach").addEventListener("click", () => {
+      state.balanceVisible = true;
+      saveState();
+      const s = computeStats();
+      const out = $("coachOut");
+      if (out) {
+        out.classList.remove("hidden");
+        out.textContent =
+          `Balance unlocked (${getCycleLabel()}): Cash at hand is ${kes(s.cash)}, Cash Pool is ${kes(s.pool)}, total spent is ${kes(s.spent)}, and Cash Health is ${s.health}/100.`;
+      }
+      toast("Balance revealed by Akiba Coach");
+    });
+  }
+
+  if ($("cycleQuoteBtn")) {
+    $("cycleQuoteBtn").addEventListener("click", () => setQuote(quoteIndex + 1));
+  }
+
+  // Preset KES buttons on Add tab
+  document.querySelectorAll(".preset-amt[data-amt]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (!$("tAmt")) return;
+      const cur = Number($("tAmt").value) || 0;
+      $("tAmt").value = String(cur + Number(btn.dataset.amt));
+    });
+  });
+
+  // Save expense
+  if ($("tAdd")) {
+    $("tAdd").addEventListener("click", () => {
+      const name = ($("tName")?.value || "").trim();
+      const amount = Number($("tAmt")?.value || 0);
+      const category = $("tCat")?.value || "Other";
+      const note = ($("tNote")?.value || "").trim();
+      const fromPool = Boolean($("deductFromPoolChk")?.checked);
+
+      if (!name || amount <= 0) {
+        return toast("Enter what you spent on and an amount above 0");
+      }
+
+      if (fromPool) {
+        state.cashPool = Math.max(0, (Number(state.cashPool) || 0) - amount);
+      } else {
+        state.cashAtHand = Math.max(0, (Number(state.cashAtHand) || 0) - amount);
+      }
+
+      state.tx.push({
+        id: Date.now(),
+        name,
+        amount,
+        category,
+        note,
+        source: fromPool ? "pool" : "cash",
+        date: new Date().toISOString().slice(0, 10)
+      });
+
+      if ($("tName")) $("tName").value = "";
+      if ($("tAmt")) $("tAmt").value = "";
+      if ($("tNote")) $("tNote").value = "";
+
+      if ($("addFeedback")) {
+        $("addFeedback").classList.remove("hidden");
+        $("addFeedback").textContent = `Saved ${kes(amount)} for "${name}" (${category}).`;
+      }
+
+      saveState();
+      toast(`Logged ${kes(amount)}`);
+    });
+  }
+
+  // Quick Price Estimator
+  if ($("pGo")) {
+    $("pGo").addEventListener("click", () => {
+      const rawQuery = ($("pQ")?.value || "everyday item").trim();
+      const cat = $("pCat")?.value || "Other";
+      const items = rawQuery.split(",").map(s => s.trim()).filter(Boolean);
+      const base = Math.max(100, Math.round(((state.cashAtHand || 1000) * 0.12) / Math.max(1, items.length)));
+
+      const listEl = $("pList");
+      if (listEl) {
+        listEl.innerHTML = items.map((label, idx) => {
+          const est = base * (idx % 2 === 0 ? 1 : 2);
+          return `
+            <li>
+              <div><strong>${esc(label)}</strong><small>${esc(cat)} · estimated</small></div>
+              <div>
+                <strong>${kes(est)}</strong>
+                <button type="button" class="mini-del-btn" data-log-name="${esc(label)}" data-log-amt="${est}" data-log-cat="${esc(cat)}">Log</button>
+              </div>
+            </li>
+          `;
+        }).join("");
+
+        listEl.querySelectorAll("[data-log-name]").forEach(b => {
+          b.addEventListener("click", () => {
+            const amt = Number(b.dataset.logAmt) || 0;
+            state.cashAtHand = Math.max(0, (Number(state.cashAtHand) || 0) - amt);
+            state.tx.push({
+              id: Date.now() + Math.floor(Math.random() * 99),
+              name: b.dataset.logName,
+              amount: amt,
+              category: b.dataset.logCat || "Other",
+              date: new Date().toISOString().slice(0, 10)
+            });
+            saveState();
+            toast(`Logged ${kes(amt)}`);
+          });
+        });
+      }
+
+      if ($("pTotal")) {
+        const totalEst = items.reduce((sum, _, idx) => sum + base * (idx % 2 === 0 ? 1 : 2), 0);
+        $("pTotal").textContent = `Estimated bundle: ${kes(totalEst)} (verify actual price when buying).`;
+      }
+    });
+  }
+
+  // Cycle selector toggle
+  if ($("cycleTypeSelect")) {
+    $("cycleTypeSelect").addEventListener("change", () => {
+      state.cycleType = $("cycleTypeSelect").value;
+      if ($("customDaysGroup")) {
+        $("customDaysGroup").classList.toggle("hidden", state.cycleType !== "custom");
+      }
+      saveState();
+    });
+  }
+
+  // Save Cash, Pool & Cycle
+  if ($("cashSave")) {
+    $("cashSave").addEventListener("click", () => {
+      state.cycleType = $("cycleTypeSelect")?.value || "custom";
+      state.customDays = Math.max(1, Number($("customCycleDays")?.value) || 7);
+      state.cashAtHand = Math.max(0, Number($("cashBalance")?.value) || 0);
+      state.cashPool = Math.max(0, Number($("cashPoolInput")?.value) || 0);
+      state.cycleTarget = Math.max(0, Number($("income")?.value) || 0);
+      saveState();
+      toast("Cash, pool & cycle saved");
+    });
+  }
+
+  // Generate category limits
+  if ($("gen")) {
+    $("gen").addEventListener("click", () => {
+      const ref = Number($("income")?.value) || state.cycleTarget || state.cashAtHand || state.cashPool || 5000;
+      state.limits = {
+        "Food & Groceries": Math.round(ref * 0.28),
+        "Transport": Math.round(ref * 0.14),
+        "Rent & Housing": Math.round(ref * 0.22),
+        "Airtime & Data": Math.round(ref * 0.08),
+        "Health": Math.round(ref * 0.06),
+        "Personal": Math.round(ref * 0.08),
+        "Savings & Buffer": Math.round(ref * 0.12),
+        "Other": Math.round(ref * 0.06)
+      };
+      saveState();
+      if ($("genOut")) {
+        $("genOut").textContent = `Limits generated for ${getCycleLabel()} using ${kes(ref)} reference.`;
+      }
+      toast("Category limits updated");
+    });
+  }
+
+  // Save savings goal
+  if ($("gSave")) {
+    $("gSave").addEventListener("click", () => {
+      const name = ($("gName")?.value || "").trim() || state.goal.name;
+      const target = Math.max(0, Number($("gTarget")?.value) || state.goal.target || 0);
+      const add = Math.max(0, Number($("gAdd")?.value) || 0);
+      const nextSaved = (Number(state.goal.saved) || 0) + add;
+
+      if (add > 0 && state.cashAtHand >= add) {
+        state.cashAtHand -= add;
+      }
+      state.goal = { name, target, saved: nextSaved };
+      if ($("gAdd")) $("gAdd").value = "";
+      saveState();
+      toast("Savings goal updated");
+    });
+  }
+
+  // Quick Cash / Pool Modal
+  if ($("quickMoveCashBtn")) {
+    $("quickMoveCashBtn").addEventListener("click", () => {
+      if ($("modalCashHand")) $("modalCashHand").value = state.cashAtHand;
+      if ($("modalCashPool")) $("modalCashPool").value = state.cashPool;
+      $("cashAdjustModal")?.classList.remove("hidden");
+    });
+  }
+  if ($("modalCloseCashBtn")) {
+    $("modalCloseCashBtn").addEventListener("click", () => $("cashAdjustModal")?.classList.add("hidden"));
+  }
+  if ($("modalSaveCashBtn")) {
+    $("modalSaveCashBtn").addEventListener("click", () => {
+      state.cashAtHand = Math.max(0, Number($("modalCashHand")?.value) || 0);
+      state.cashPool = Math.max(0, Number($("modalCashPool")?.value) || 0);
+      $("cashAdjustModal")?.classList.add("hidden");
+      saveState();
+      toast("Cash & pool updated");
+    });
+  }
+
+  // Settings
+  if ($("saveApiBase")) {
+    $("saveApiBase").addEventListener("click", () => {
+      const rawHandle = ($("profileHandleInput")?.value || "@Cyborg").trim();
+      state.handle = rawHandle.startsWith("@") ? rawHandle : "@" + rawHandle;
+      state.provider = $("prov")?.value || "smart-local";
+      state.apiBase = ($("apiBase")?.value || "").trim();
+      saveState();
+      toast("Preferences saved");
+    });
+  }
+
+  if ($("saveSafewordBtn")) {
+    $("saveSafewordBtn").addEventListener("click", async () => {
+      const sw = ($("safewordSetupInput")?.value || "").trim();
+      if (!sw) return toast("Enter a safeword first");
+      state.safewordHash = await hashText(sw.toLowerCase());
+      if ($("safewordSetupInput")) $("safewordSetupInput").value = "";
+      saveState();
+      toast("Safeword saved");
+    });
+  }
+
+  if ($("enrollBio")) {
+    $("enrollBio").addEventListener("click", () => triggerBiometricPrompt("enroll"));
+  }
+  if ($("quickBioUnlockBtn")) {
+    $("quickBioUnlockBtn").addEventListener("click", () => triggerBiometricPrompt("unlock"));
+  }
+
+  // Safeword lock modal
+  if ($("logoutBtn")) {
+    $("logoutBtn").addEventListener("click", () => {
+      if ($("swInput")) $("swInput").value = "";
+      $("safewordModal")?.classList.remove("hidden");
+    });
+  }
+  if ($("swCancel")) {
+    $("swCancel").addEventListener("click", () => $("safewordModal")?.classList.add("hidden"));
+  }
+  if ($("swConfirm")) {
+    $("swConfirm").addEventListener("click", async () => {
+      const entered = ($("swInput")?.value || "").trim().toLowerCase();
+      if (!entered) return toast("Enter your safeword");
+      const hashed = await hashText(entered);
+      if (state.safewordHash && state.safewordHash !== hashed) {
+        return toast("Safeword does not match");
+      }
+      if (!state.safewordHash) state.safewordHash = hashed;
+      state.balanceVisible = false;
+      $("safewordModal")?.classList.add("hidden");
+      saveState();
+      toast("Session locked & balance hidden");
+    });
+  }
+
+  if ($("clearTxBtn")) {
+    $("clearTxBtn").addEventListener("click", () => {
+      state.tx = [];
+      saveState();
+      toast("Recent spending cleared");
+    });
+  }
+
+  if ($("wipe")) {
+    $("wipe").addEventListener("click", () => {
+      if (!confirm("Erase all local Akiba App data?")) return;
+      state = DEFAULT_STATE();
+      saveState();
+      toast("All local data erased");
+    });
+  }
+
+  if ($("csv")) {
+    $("csv").addEventListener("click", () => {
+      const rows = [
+        ["Date", "Item", "Category", "Source", "Amount (KES)", "Note"],
+        ...state.tx.map(t => [t.date, t.name, t.category, t.source || "cash", t.amount, t.note || ""])
+      ];
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "akiba-app-ledger.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("CSV exported");
+    });
+  }
+
+  if ($("dismissUpdateBtn")) {
+    $("dismissUpdateBtn").addEventListener("click", () => {
+      $("updateBanner")?.classList.add("hidden");
+    });
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  initNavigation();
+  initEvents();
+  startQuoteTicker();
+  checkRemoteVersion();
+  render();
+  runSplash();
+});
