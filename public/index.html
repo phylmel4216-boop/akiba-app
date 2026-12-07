@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07120e">
+<title>Akiba – Digital Budget for Nakuru</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- DIGITAL MOVIE SPLASH SCREEN -->
+<div id="movieSplash">
+  <div class="hud-grid-bg"></div>
+  <div class="letterbox top"></div>
+  <div class="cinema-center">
+    <p class="cinema-tag">SYS.REEL // NAKURU DIGITAL VAULT</p>
+    <h1 class="cinema-title digital-glitch" data-text="AKIBA">AKIBA</h1>
+    <div class="cinema-bar"><i></i></div>
+    <p class="cinema-sub" id="cinemaStatus">[BOOTING KERNEL...]</p>
+  </div>
+  <div class="letterbox bottom"></div>
+</div>
+
+<!-- SAFEWORD LOGOUT / LOCK MODAL -->
+<div id="safewordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="swTitle">
+  <div class="modal-card digital-panel">
+    <p class="hud-tag">SESSION LOCK PROTOCOL</p>
+    <h3 id="swTitle">Enter Your Safeword</h3>
+    <p class="hint">Confirm the safeword you created at sign-up to lock & log out safely.</p>
+    <input id="swInput" type="password" class="digital-input" placeholder="Enter safeword" autocomplete="off">
+    <div class="modal-actions">
+      <button id="swConfirm" class="btn-digital">Verify & Log Out</button>
+      <button id="swCancel" type="button" class="ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- AUTHENTICATION SCREEN (LOGIN / SIGN UP / FINGERPRINT) -->
+<div id="authScreen" class="hidden">
+  <div class="auth-card digital-panel">
+    <div class="auth-brand">
+      <h1 class="kinetic-text" data-text="Akiba">Akiba</h1>
+      <p class="mono-sub">DIGITAL LEDGER // KNOW WHERE EVERY SHILLING GOES</p>
+    </div>
+
+    <div class="auth-tabs">
+      <button id="tabLogin" type="button" class="active">Log In</button>
+      <button id="tabSignup" type="button">Sign Up</button>
+    </div>
+
+    <!-- Login Form -->
+    <form id="loginForm" class="auth-form active">
+      <div class="input-group">
+        <input id="lUser" type="text" placeholder="Username or Email" required>
+      </div>
+      <div class="input-group">
+        <input id="lPass" type="password" placeholder="Password (saved locally if enabled)" required>
+      </div>
+      <label class="check-row">
+        <input id="rememberCreds" type="checkbox" checked>
+        <span>Save login credentials on this device</span>
+      </label>
+      <button type="submit" id="btnLogin" class="btn-digital">Access Vault</button>
+      <button type="button" id="btnBioLogin" class="ghost bio-btn">
+        <span class="pulse-dot"></span> Unlock with Fingerprint
+      </button>
+    </form>
+
+    <!-- Sign Up Form -->
+    <form id="signupForm" class="auth-form">
+      <div class="input-group">
+        <input id="sUser" type="text" placeholder="Choose Username" required>
+      </div>
+      <div class="input-group">
+        <input id="sEmail" type="email" placeholder="Email Address" required>
+      </div>
+      <div class="input-group">
+        <input id="sPass" type="password" placeholder="Create Password" required>
+      </div>
+      <div class="input-group">
+        <input id="sSafeword" type="password" placeholder="Create Safeword (required on logout)" required>
+      </div>
+      <button type="submit" id="btnSignup" class="btn-digital">Initialize Account</button>
+    </form>
+  </div>
+</div>
+
+<!-- MAIN APPLICATION -->
+<div id="appShell" class="hidden">
+  <header>
+    <div class="header-top">
+      <div>
+        <h1 class="kinetic-text" data-text="Akiba">Akiba</h1>
+        <p class="typewriter-sub">Know where every shilling goes.</p>
+      </div>
+      <span id="userBadge" class="user-badge">@user</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- HOME TAB -->
+    <section id="home" class="tab on">
+      <div class="hero digital-panel">
+        <p>Left this month</p>
+        <h2 id="left">KES 0</h2>
+        <div class="jar"><i id="jarFill"></i></div>
+        <div class="row">
+          <span>Income <b id="inc">0</b></span>
+          <span>Spent <b id="spent">0</b></span>
+          <span>Health <b id="score">100</b>/100</span>
+        </div>
+      </div>
+      <div id="alerts"></div>
+      <h3 class="section-title">Spending vs your limits</h3>
+      <div id="bars"></div>
+      <h3 class="section-title">Savings goal</h3>
+      <div id="goal"></div>
+      <h3 class="section-title">Akiba coach</h3>
+      <button id="coach" class="btn-digital">Review my month</button>
+      <p id="coachOut" class="out"></p>
+      <h3 class="section-title">Recent spending</h3>
+      <ul id="list"></ul>
+      <button id="csv" class="ghost">Download as CSV</button>
+    </section>
+
+    <!-- ADD EXPENSE TAB (DIGITAL HACKER / DARK WEB MATRIX STYLE) -->
+    <section id="add" class="tab hacker-zone">
+      <div class="matrix-bg" id="matrixBg"></div>
+      <div class="terminal-box">
+        <div class="terminal-header">
+          <span class="dot red"></span>
+          <span class="dot yellow"></span>
+          <span class="dot green"></span>
+          <span class="term-title">ROOT@AKIBA-GRID:~/EXPENSE_INJECTOR</span>
+        </div>
+        <div class="terminal-body">
+          <p class="term-line">&gt; ENCRYPTED LEDGER STREAM ACTIVE...</p>
+          <p class="term-line">&gt; INJECT NEW TRANSACTION PACKET:</p>
+          <input id="tName" class="hacker-input" placeholder="[ITEM_IDENTIFIER] e.g. Unga 2kg">
+          <input id="tAmt" class="hacker-input" type="number" inputmode="numeric" placeholder="[KES_VALUE] e.g. 250">
+          <select id="tCat" class="hacker-input"></select>
+          <button id="tAdd" class="hacker-btn">[ EXECUTE_TRANSACTION ]</button>
+          <div id="hackerLog" class="hacker-log"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRICES TAB -->
+    <section id="prices" class="tab">
+      <h3 class="section-title">Nakuru price guide</h3>
+      <p class="hint">AI estimates for Nakuru. Prices change, so treat them as a guide and fix your own in the amount box.</p>
+      <input id="pQ" placeholder="e.g. groceries, matatu fares, 1-bedroom rent">
+      <select id="pCat"></select>
+      <button id="pGo" class="btn-digital">Get prices</button>
+      <ul id="pList"></ul>
+      <p id="pTotal" class="out"></p>
+    </section>
+
+    <!-- BUDGET TAB -->
+    <section id="budget" class="tab">
+      <h3 class="section-title">Monthly income</h3>
+      <input id="income" type="number" inputmode="numeric" placeholder="Income in KES">
+      <h3 class="section-title">Make my budget with AI</h3>
+      <textarea id="notes" rows="3" placeholder="Tell Akiba about your life: rent, family, school fees, goals…"></textarea>
+      <button id="gen" class="btn-digital">Generate my budget</button>
+      <p id="genOut" class="out"></p>
+      <h3 class="section-title">Your limits (edit any)</h3>
+      <div id="limits"></div>
+      <h3 class="section-title">Savings goal</h3>
+      <input id="gName" placeholder="Goal, e.g. New laptop">
+      <input id="gTarget" type="number" inputmode="numeric" placeholder="Target in KES">
+      <input id="gAdd" type="number" inputmode="numeric" placeholder="Add to savings (KES)">
+      <button id="gSave" class="btn-digital">Save goal</button>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section id="settings" class="tab">
+      <h3 class="section-title">AI Model Engine</h3>
+      <p class="hint">API keys are configured on the server. Choose your active engine:</p>
+      <select id="prov">
+        <option value="gemini">Google Gemini</option>
+        <option value="claude">Claude (Anthropic)</option>
+        <option value="openai">OpenAI</option>
+      </select>
+
+      <h3 class="section-title">Biometrics & Security</h3>
+      <p class="hint">Enroll device fingerprint / passkey for quick vault access.</p>
+      <button id="enrollBio" type="button" class="btn-digital">Register Fingerprint</button>
+
+      <h3 class="section-title">Account & Data</h3>
+      <button id="logoutBtn" type="button" class="ghost">Lock & Log Out (Safeword)</button>
+      <button id="wipe" type="button" class="ghost danger-btn">Erase all my data</button>
+    </section>
+  </main>
+
+  <nav>
+    <button data-tab="home" class="on">Home</button>
+    <button data-tab="add">Add</button>
+    <button data-tab="prices">Prices</button>
+    <button data-tab="budget">Budget</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+</div>
+
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

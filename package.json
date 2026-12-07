@@ -1,0 +1,9 @@
+{
+  "name": "akiba",
+  "version": "2.1.0",
+  "type": "module",
+  "description": "Akiba: Digital Budget & Expense Tracker for Nakuru",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
