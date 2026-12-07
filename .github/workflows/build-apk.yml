@@ -29,7 +29,13 @@ jobs:
 
       - name: Initialize & sync Capacitor Android project
         run: |
-          npx cap init "Akiba" "com.akiba.nakuru" --web-dir=public --non-interactive
+          cat << 'CAPEOF' > capacitor.config.json
+          {
+            "appId": "com.akiba.nakuru",
+            "appName": "Akiba",
+            "webDir": "public"
+          }
+          CAPEOF
           npx cap add android
           npx cap sync android
 
